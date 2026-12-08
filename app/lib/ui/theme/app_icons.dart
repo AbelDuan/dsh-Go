@@ -102,6 +102,11 @@ abstract final class AppIcons {
   static const save = DshGlyphs.downloadSimple;
   static const preview = DshGlyphs.eye;
 
+  /// An SVG preview's backdrop: light, dark, checkered.
+  static const previewBackdrop = DshGlyphs.circleHalf;
+  static const skipBack = DshGlyphs.arrowCounterClockwise;
+  static const skipForward = DshGlyphs.arrowClockwise;
+
   /// 操作完成的回执:已复制、已保存。
   static const done = DshGlyphs.check;
 
@@ -406,6 +411,9 @@ abstract final class AppIcons {
 
   /// 「给 dsh-go 点个 star」: the project on GitHub (ui/star/).
   static const starProject = DshGlyphs.star;
+
+  /// 鲸屿: the little cabin a stargazer owns (ui/whale_island/).
+  static const whaleIsland = DshGlyphs.house;
   static const important = DshGlyphs.sealWarning;
   static const theme = DshGlyphs.palette;
   static const textSize = DshGlyphs.textAa;

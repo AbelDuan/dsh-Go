@@ -36,6 +36,9 @@ const _emotions = {
   'worried': 'worried',
 };
 
+/// The stage face for one of her built-in English or Chinese emotion names.
+String? companionEmotionName(String name) => _emotions[name] ?? _emotions[name.toLowerCase()];
+
 const _actions = {
   '点头': 'nod',
   'nod': 'nod',
@@ -90,10 +93,13 @@ class CompanionMark {
 
 @immutable
 class CompanionReply {
-  const CompanionReply(this.words, this.marks, [this._rawOffsets = const []]);
+  const CompanionReply(this.words, this.marks, [this._rawOffsets = const [], this.endsHardLine = false]);
 
   /// What to show: the text without marks.
   final String words;
+
+  /// A displayed line ended in a hard break trimmed off [words].
+  final bool endsHardLine;
 
   /// Marks in the order they appear; unknown names are dropped.
   final List<CompanionMark> marks;
@@ -219,9 +225,9 @@ class CompanionReplyStream {
       _end = text.length;
       _offsets.addAll(tail._rawOffsets);
       // A frame may still hold an older reply. Its take count never changes.
-      return _committed = CompanionReply(words, marks, _offsets.take(_offsets.length));
+      return _committed = CompanionReply(words, marks, _offsets.take(_offsets.length), tail.endsHardLine);
     }
-    return CompanionReply(words, marks, _offsets.take(_offsets.length).followedBy(tail._rawOffsets));
+    return CompanionReply(words, marks, _offsets.take(_offsets.length).followedBy(tail._rawOffsets), tail.endsHardLine);
   }
 }
 
@@ -245,7 +251,7 @@ class CompanionReplyStream {
     final kind = m[1]!.toLowerCase();
     final name = m[2]!;
     if (kind == '表情' || kind == 'emotion') {
-      final hers = _emotions[name] ?? _emotions[name.toLowerCase()];
+      final hers = companionEmotionName(name);
       final own = hers == null ? _own(emotions, name) : null;
       if (hers != null) marks.add(CompanionMark(CompanionMarkKind.emotion, hers));
       if (own != null) marks.add(CompanionMark(CompanionMarkKind.emotion, own, native: true));
@@ -287,11 +293,18 @@ class CompanionReplyStream {
   final untrimmed = normalized.toString();
   final start = hasWords ? 0 : untrimmed.length - untrimmed.trimLeft().length;
   final visible = hasWords ? untrimmed.trimRight() : untrimmed.trim();
+  final end = start + visible.length;
   return (
-    reply: CompanionReply(visible, marks, List<int>.unmodifiable(offsets.sublist(start, start + visible.length))),
+    reply: CompanionReply(
+      visible, marks, List<int>.unmodifiable(offsets.sublist(start, end)),
+      (hasWords || visible.isNotEmpty) && _hardLineBreak.hasMatch(untrimmed.substring(end)),
+    ),
     canCommit: canCommit,
   );
 }
+
+// Hard breaks in the Flutter paragraph layout; CRLF includes LF.
+final _hardLineBreak = RegExp(r'[\n\v\f\u2028\u2029]');
 
 bool _safeReplyEnd(String kept) {
   if (kept.isEmpty) return true;

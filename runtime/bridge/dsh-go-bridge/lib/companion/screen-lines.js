@@ -2,16 +2,29 @@ import { CompanionError, fields, invalid, uuid } from './schema.js';
 import { contextId, FULL_PRESET } from './prompt-context.js';
 
 function screenLine(body) {
-  if (!fields(body, ['sessionId', 'id', 'text', 'saidAtUtc', 'source']) || !contextId(body.sessionId)
+  if (!fields(body, ['sessionId', 'id', 'text', 'saidAtUtc', 'source'], ['saw']) || !contextId(body.sessionId)
     || typeof body.id !== 'string'
     || !(body.id.startsWith(`screen:${body.sessionId}:`) && uuid(body.id.slice(`screen:${body.sessionId}:`.length))
       || body.id.startsWith('screen::') && uuid(body.id.slice('screen::'.length)))
     || typeof body.text !== 'string' || !body.text.trim() || !body.text.isWellFormed()
+    || Object.hasOwn(body, 'saw') && (typeof body.saw !== 'string' || !body.saw.isWellFormed()
+      || body.saw.includes('\0') || [...body.saw].length > 20)
     || !Number.isSafeInteger(body.saidAtUtc) || body.saidAtUtc < 0 || body.saidAtUtc > 8640000000000000
     || !fields(body.source, ['provider', 'model']) || !contextId(body.source.provider) || !contextId(body.source.model)) {
     throw invalid();
   }
   return body;
+}
+
+const expressionMark = /[\[【]\s*(?:表情|动作|emotion|action)\s*[:：]\s*[^\]】\n]{1,40}?\s*[\]】][ \t]*/gi;
+
+function hasScreenWords(text) {
+  // Match the phone's complete expression marks. Removing one can expose another.
+  for (;;) {
+    const words = text.replace(expressionMark, '').replaceAll('\0', '');
+    if (words === text) return /[^\s\p{Cc}\p{Default_Ignorable_Code_Point}]/u.test(words);
+    text = words;
+  }
 }
 
 // The Agent owns the queue so it can append between two consecutive turns.
@@ -36,6 +49,8 @@ export function createCompanionScreenLines({ ctx }) {
       if (typeof agent.dshGoAppendScreenLine !== 'function') {
         throw new CompanionError(503, 'screen-lines-unavailable', 'This engine does not support screen lines');
       }
+      // Older phones could replay an invisible line. Leave its id available for visible words.
+      if (!hasScreenWords(line.text)) return { ok: true, status: 'skipped' };
       return agent.dshGoAppendScreenLine(line);
     },
     dispose() { closed = true; },
