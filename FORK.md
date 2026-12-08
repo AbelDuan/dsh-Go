@@ -8,7 +8,7 @@
 | 分支 | 内容 | 当前（2026-12-08 14:28 核对） |
 | --- | --- | --- |
 | `main` | 上游镜像，只同步，不放任何本地修改 | `c45a8456e`（= 上游，1.7.0） |
-| `custom` | 默认分支 = `main` + 本 fork 的修复 | `1f40628b4`（含 1.1–1.16 全部修复，已合并 1.7.0） |
+| `custom` | 默认分支 = `main` + 本 fork 的修复 | `586117c03`（含 1.1–1.16 全部修复，已合并 1.7.0） |
 
 **上游状态**：2026-12-08 10:48 把上游 `c45a8456e`（**493 个提交**，1.6.x → 1.7.0：伙伴小屋、鲸屿重做、
 phone 层重构等）合进 `custom`（合并提交 `77dad43c3`，随后两个修复提交 `585e823e6` / `1f40628b4`；
@@ -19,9 +19,9 @@ phone 层重构等）合进 `custom`（合并提交 `77dad43c3`，随后两个�
 > 大于 0 就先跑 sync（§2.1 第 1 步），合并干净之后再叠本地修复。
 > 不要在落后的基线上继续改——那样每次合并都要把同一处冲突解第二遍。
 
-**本机装机**：`versionCode 12081134` / `versionName 1.7.0`（2026-12-08 11:54 覆盖安装，数据保留），
+**本机装机**：`versionCode 12081446` / `versionName 1.7.0`（2026-12-08 15:10 覆盖安装，数据保留），
 证书 `CN=dsh-go`（SHA-256 `acd9272d…d49908`），APK 归档
-`/sdcard/Download/DSH-Go/builds/dsh-Go/12081134/`。
+`/sdcard/Download/DSH-Go/builds/dsh-Go/12081446/`。
 
 ---
 
@@ -511,7 +511,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
-| 2026-12-08 | `c45a8456e`（**493 提交**，1.6.x → 1.7.0） | 合并提交 `77dad43c3`，冲突 6 处全在 phone 层：`PhoneCore.kt`（上游重写，取 theirs + 补回 `{ env.policies().alwaysAllowEnabled }` 实参）、`PhoneTaskJournal.kt`（theirs 的 `corrupt` state + 我们的 `autoAcked`）、`PhoneA11yService.kt`（theirs 结构 + 我们的 `onObstaclesChanged()` / `refreshImmersive()`）、`PhoneGuest.kt`（用上游 `task`/`run` 说法，保留 root 与「始终允许」）、`DshService.kt`（两个 import 都留）、`PhoneTaskSessionsTest.kt`（我们的中断测试 + 上游 corrupt 测试）。另外 l10n 五件与 `chat_screen.dart` 需要**取上游再重放**（两次构建失败的原因，见 §2 第 12–13 条）；2026-12-08 11:54 装机 `12081134` / 1.7.0 |
+| 2026-12-08 | `c45a8456e`（**493 提交**，1.6.x → 1.7.0） | 合并提交 `77dad43c3`，冲突 6 处全在 phone 层：`PhoneCore.kt`（上游重写，取 theirs + 补回 `{ env.policies().alwaysAllowEnabled }` 实参）、`PhoneTaskJournal.kt`（theirs 的 `corrupt` state + 我们的 `autoAcked`）、`PhoneA11yService.kt`（theirs 结构 + 我们的 `onObstaclesChanged()` / `refreshImmersive()`）、`PhoneGuest.kt`（用上游 `task`/`run` 说法，保留 root 与「始终允许」）、`DshService.kt`（两个 import 都留）、`PhoneTaskSessionsTest.kt`（我们的中断测试 + 上游 corrupt 测试）。另外 l10n 五件与 `chat_screen.dart` 需要**取上游再重放**（两次构建失败的原因，见 §2 第 12–13 条）；2026-12-08 11:54 装机 `12081134`；随后上游又推 2 个提交（`10f09d474` / `97eb1c744`，伙伴小屋 + 鲸屿），再合一次（`586117c03`，无冲突），15:10 装机 `12081446`（首次构建撞 Maven Central 429，重跑通过）|
 | 2026-12-01 | `6d28ce32c`（97 提交，`release: 1.6.1`） | 合并提交 `de25d3586`，冲突 1 处：`pet/PetOverlay.kt` 的 `liftAsk`（上游用 `gap` + `safeArea()`，我们用 `ctx.dp(8f)` + `usableArea()`）→ 取上游 `gap` + 我们 `usableArea()`（否则 §1.8 键盘避让失效）；`OverlayPolicy` / l10n 三件 / `chat_screen` / `android_shell_page` 自动合并。合并后复核 16 条不变量全在；2026-12-01 17:40 装机 `12011707` / 1.6.1 |
 | 2026-11-27 | `3b9fbbbb5`（`release: 1.4.1`） | 合并提交 `c2f0f9f82`，**无冲突**；合并后复核 15 条不变量全部在（含 §1.15 任务条：`tasks_bar.dart`、`chat_dock.dart` 的 `TasksDockSlot`、`chat_screen.dart` 的 cards 行、l10n 四个 key 与 gen 三文件）；2026-11-28 10:51 装机 `11272054` / 1.4.1 |
 | 2026-11-26 | `dc2874fbb`（7 提交 / 47 文件） | 合并提交 `89023f5ba`，**无冲突**；合并后按 §2 清单逐条 grep 复核：`composer_strip.dart` 仍是 1 个 `AnimatedSwitcher(`、`EdgeBeamModel.kt` 的 8.4/14/1.8 + `DARK.rim 0.63` 在、`EdgeBeam.kt` 的 `float4 radii` 与 `r < 0.5` 在、`computeImmersive`/`refreshImmersive`/`invalidateOverlayWindowContext` 在、`OverlayPolicy` 的 `immersive`/`"locked"`/`asking` 在、`proot-dns.mjs` 与 `rtbuild.py` 的 1500 在 |
