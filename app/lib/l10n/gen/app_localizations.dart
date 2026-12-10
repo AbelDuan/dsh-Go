@@ -10541,7 +10541,7 @@ abstract class L10n {
   /// No description provided for @companionModelFullHint.
   ///
   /// In zh, this message translates to:
-  /// **'她这个会话的模型，看屏吐槽和整理记忆也跟着用'**
+  /// **'看屏吐槽、整理记忆也用它'**
   String get companionModelFullHint;
 
   /// No description provided for @companionModelFlash.
@@ -21837,7 +21837,7 @@ abstract class L10n {
   /// No description provided for @whaleIslandCamPlaque.
   ///
   /// In zh, this message translates to:
-  /// **'浮雕铭牌'**
+  /// **'铭牌'**
   String get whaleIslandCamPlaque;
 
   /// No description provided for @whaleIslandSyncNumber.
@@ -21939,13 +21939,13 @@ abstract class L10n {
   /// No description provided for @whaleIslandPosterBtn.
   ///
   /// In zh, this message translates to:
-  /// **'海报'**
+  /// **'卡片'**
   String get whaleIslandPosterBtn;
 
   /// No description provided for @whaleIslandPosterTitle.
   ///
   /// In zh, this message translates to:
-  /// **'鲸屿藏品海报'**
+  /// **'鲸屿卡片'**
   String get whaleIslandPosterTitle;
 
   /// No description provided for @whaleIslandPosterSave.
@@ -21957,13 +21957,13 @@ abstract class L10n {
   /// No description provided for @whaleIslandPosterShare.
   ///
   /// In zh, this message translates to:
-  /// **'分享藏品卡片'**
+  /// **'分享卡片'**
   String get whaleIslandPosterShare;
 
   /// No description provided for @whaleIslandPosterSaved.
   ///
   /// In zh, this message translates to:
-  /// **'已保存藏品海报到相册'**
+  /// **'已保存到相册'**
   String get whaleIslandPosterSaved;
 
   /// No description provided for @whaleIslandPosterSaveFailed.
@@ -21972,23 +21972,59 @@ abstract class L10n {
   /// **'保存失败，可改用系统分享'**
   String get whaleIslandPosterSaveFailed;
 
-  /// No description provided for @whaleIslandPosterSubtitle.
-  ///
-  /// In zh, this message translates to:
-  /// **'829,440 种绝版基因 · 全球唯一顺号藏品'**
-  String get whaleIslandPosterSubtitle;
-
   /// No description provided for @whaleIslandPosterUnlitHint.
   ///
   /// In zh, this message translates to:
-  /// **'未点星预览版 · 点亮 GitHub Star 刻上专属编号'**
+  /// **'点亮 Star，领取你的编号'**
   String get whaleIslandPosterUnlitHint;
 
-  /// No description provided for @whaleIslandGithubIdTag.
+  /// No description provided for @whaleIslandCardUnnumbered.
   ///
   /// In zh, this message translates to:
-  /// **'ID #{id}'**
-  String whaleIslandGithubIdTag(int id);
+  /// **'鲸屿 · 待编号'**
+  String get whaleIslandCardUnnumbered;
+
+  /// No description provided for @whaleIslandCardPalette.
+  ///
+  /// In zh, this message translates to:
+  /// **'卡片配色'**
+  String get whaleIslandCardPalette;
+
+  /// No description provided for @whaleIslandCardVerseCreamStudio.
+  ///
+  /// In zh, this message translates to:
+  /// **'午后的光落在画布上，\n什么都不急。'**
+  String get whaleIslandCardVerseCreamStudio;
+
+  /// No description provided for @whaleIslandCardVerseMidnightGalaxy.
+  ///
+  /// In zh, this message translates to:
+  /// **'夜很深的时候，\n星星和灯都还醒着。'**
+  String get whaleIslandCardVerseMidnightGalaxy;
+
+  /// No description provided for @whaleIslandCardVerseForestLetter.
+  ///
+  /// In zh, this message translates to:
+  /// **'信写到一半，\n窗外的树又绿了一些。'**
+  String get whaleIslandCardVerseForestLetter;
+
+  /// No description provided for @whaleIslandCardVerseSunsetAmber.
+  ///
+  /// In zh, this message translates to:
+  /// **'太阳落下去的时候，\n屋子亮了起来。'**
+  String get whaleIslandCardVerseSunsetAmber;
+
+  /// No description provided for @whaleIslandCardVerseDeepseaCabin.
+  ///
+  /// In zh, this message translates to:
+  /// **'舱外是很深的海，\n舱里是很暖的灯。'**
+  String get whaleIslandCardVerseDeepseaCabin;
+
+  /// No description provided for @whaleIslandCardVerseSakuraLoft.
+  ///
+  /// In zh, this message translates to:
+  /// **'茶凉了一半，\n花还在落。'**
+  String get whaleIslandCardVerseSakuraLoft;
 
   /// No description provided for @iosSaveToFiles.
   ///
@@ -44756,19 +44792,19 @@ abstract class L10n {
   /// No description provided for @tavernErrorNoKey.
   ///
   /// In zh, this message translates to:
-  /// **'先在设置里填 DeepSeek API Key'**
+  /// **'先在酒馆设置里配好模型：填 DeepSeek API Key，或加一个渠道'**
   String get tavernErrorNoKey;
 
   /// No description provided for @tavernKeyMissing.
   ///
   /// In zh, this message translates to:
-  /// **'还没填 DeepSeek API Key'**
+  /// **'还没配模型：填 DeepSeek Key，或加一个渠道'**
   String get tavernKeyMissing;
 
   /// No description provided for @tavernKeyMissingAction.
   ///
   /// In zh, this message translates to:
-  /// **'去填写'**
+  /// **'去配置'**
   String get tavernKeyMissingAction;
 
   /// No description provided for @tavernErrorBadKey.
@@ -48062,7 +48098,7 @@ abstract class L10n {
   /// No description provided for @tavernComposerNoKey.
   ///
   /// In zh, this message translates to:
-  /// **'填好 Key 就能开始'**
+  /// **'配好模型就能开始'**
   String get tavernComposerNoKey;
 
   /// No description provided for @tavernWriteOwn.
@@ -50068,6 +50104,24 @@ abstract class L10n {
   /// In zh, this message translates to:
   /// **'从 App 的渠道复制'**
   String get tavernChannelCopyFromApp;
+
+  /// No description provided for @tavernSetupDeepSeek.
+  ///
+  /// In zh, this message translates to:
+  /// **'填 DeepSeek API Key'**
+  String get tavernSetupDeepSeek;
+
+  /// No description provided for @tavernSetupChannelNote.
+  ///
+  /// In zh, this message translates to:
+  /// **'第三方、中转站或自己电脑上的模型'**
+  String get tavernSetupChannelNote;
+
+  /// No description provided for @tavernChannelFromApp.
+  ///
+  /// In zh, this message translates to:
+  /// **'酒馆改用 App 里的「{name}」'**
+  String tavernChannelFromApp(String name);
 
   /// No description provided for @tavernModelName.
   ///

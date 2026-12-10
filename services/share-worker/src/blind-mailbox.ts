@@ -139,13 +139,16 @@ export class BlindMailbox {
     }
   }
 
-  private removeFrames(where: string, value: string | number): void {
+  private removeFrames(where: string, value: string | number): boolean {
     const { sql } = this.state.storage;
     let freed = 0;
-    for (const { bytes } of sql.exec<{ bytes: number }>('DELETE FROM frames WHERE ' + where + ' RETURNING bytes', value)) {
+    let removed = false;
+    for (const { bytes, at } of sql.exec<{ bytes: number; at: number }>('DELETE FROM frames WHERE ' + where + ' RETURNING bytes, at', value)) {
       freed += bytes;
+      removed ||= at + WEEK === this.scheduledAlarm;
     }
     if (this.frameBytes !== undefined) this.frameBytes -= freed;
+    return removed;
   }
 
   private expire(now: number): void {
@@ -200,6 +203,8 @@ export class BlindMailbox {
     const data = method === 'PUT' || action === '/mail/ack' ? await request.text() : '';
     this.schema();
     const now = this.now();
+    let removedMinimum = false;
+    let minLifetime = body ? WEEK : WINDOW + 1;
     const result = this.transaction(() => {
       this.expire(now);
       const sql = storage.sql;
@@ -225,7 +230,9 @@ export class BlindMailbox {
       const sig = request.headers.get('X-Fish-Sig')!;
       if (sql.exec('SELECT 1 FROM seen WHERE sig = ?', sig).toArray().length) return error(401, 'bad_signature');
       // Future-dated signatures remain replayable through their own inclusive time window.
-      sql.exec('INSERT INTO seen VALUES (?, ?)', sig, Math.max(now, time) + WINDOW + 1);
+      const until = Math.max(now, time) + WINDOW + 1;
+      sql.exec('INSERT INTO seen VALUES (?, ?)', sig, until);
+      minLifetime = until - now;
       if (action === '/card') {
         if (method === 'PUT') storage.kv.put('card', data);
         else storage.kv.delete('card');
@@ -233,7 +240,7 @@ export class BlindMailbox {
         const ids = JSON.parse(data) as string[];
         // Keep each SQLite bound value well below its 2 MiB limit.
         for (let offset = 0; offset < ids.length; offset += 500) {
-          this.removeFrames('id IN (SELECT value FROM json_each(?))', JSON.stringify(ids.slice(offset, offset + 500)));
+          removedMinimum = this.removeFrames('id IN (SELECT value FROM json_each(?))', JSON.stringify(ids.slice(offset, offset + 500))) || removedMinimum;
         }
       } else {
         const frames = sql.exec('SELECT id, at, body FROM frames ORDER BY at, rowid').toArray();
@@ -241,7 +248,7 @@ export class BlindMailbox {
       }
       return done();
     });
-    await this.schedule(action === '/mail/ack' ? undefined : now, body ? WEEK : WINDOW + 1);
+    await this.schedule(removedMinimum ? undefined : now, result.ok ? minLifetime : Infinity);
     return result;
   }
 }
