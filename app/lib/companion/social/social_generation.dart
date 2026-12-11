@@ -43,10 +43,27 @@ final _hostDot = RegExp(r'[.．｡]');
 // Avoid retrying the suffix from within the same punctuation run.
 const _trailingPunctuationClass = r'[.,!?:;)\]}）】》」』]';
 final _trailingPunctuation = RegExp('(?<!$_trailingPunctuationClass)$_trailingPunctuationClass+' r'$');
-final _phone = RegExp(
-  r'(?<![a-z\d\uFF10-\uFF19])(?:\+?[\d\uFF10-\uFF19][ ().-]*){6,14}[\d\uFF10-\uFF19](?![a-z\d\uFF10-\uFF19])',
+RegExp _phoneRule(String space, String count) => RegExp(
+  r'(?<![a-z\d\uff10-\uff19])(?:\+?[\d\uff10-\uff19](?:[().\u2011\u2013-]|' +
+      space +
+      r')*)' +
+      count +
+      r'[\d\uff10-\uff19](?![a-z\d\uff10-\uff19])',
   caseSensitive: false,
 );
+final _phone = _phoneRule(r'[^\S\t\r\n\u000b\u000c\u0085\u2028\u2029]', '{6,14}');
+final _digitsAcrossTabs = _phoneRule(r'[^\S\r\n\u000b\u000c\u0085\u2028\u2029]', '{6,}');
+final _phoneDigit = RegExp(r'[\d\uff10-\uff19]');
+
+/// A tab can stand between two numbers or split the groups of one. Numbers
+/// side by side are masked one by one; any other run across tabs goes as one.
+String _maskPhones(String text) => text
+    .replaceAllMapped(_digitsAcrossTabs, (m) {
+      final run = m[0]!;
+      final apart = run.split('\t').every((cell) => _phoneDigit.allMatches(cell).length >= 7);
+      return apart ? run : redactionMark;
+    })
+    .replaceAll(_phone, redactionMark);
 // A bare slash can join Unicode words; multiple segments remain path candidates.
 final _path = RegExp(
   r'''(?:[A-Za-z]:[\\/]|\\\\|(?<![\w<])(?:~|\.{1,2})/'''
@@ -84,7 +101,7 @@ String _maskContacts(String text) {
   if (cleaned.contains('/') || cleaned.contains(r'\')) {
     cleaned = cleaned.replaceAll(_quotedPath, redactionMark).replaceAllMapped(_path, _maskWithPunctuation);
   }
-  return cleaned.replaceAll(_phone, redactionMark);
+  return _maskPhones(cleaned);
 }
 
 String socialInput(String text) {
@@ -160,9 +177,11 @@ String socialWrittenField(String text, [int? limit]) {
       shown = socialVisibleField(shown.replaceRange(secret.start, secret.end, masked));
     }
     // Clipping an identifier can leave a suffix that now matches the phone rule.
-    final masked = shown.replaceAll(_phone, redactionMark);
+    final masked = _maskPhones(shown);
     if (masked != shown) shown = socialVisibleField(masked);
   }
+  // Flutter rejects unpaired UTF-16, even when the model returned valid JSON.
+  shown = shown.replaceAll(_unpairedSurrogate, '\uFFFD');
   return _writing.hasMatch(shown) ? shown : '';
 }
 
@@ -175,6 +194,7 @@ final _credentialMarks = RegExp(
 );
 // U+2800 is the zero-dot braille cell. All other braille cells carry visible dots.
 const _invisibleForms = r'\p{Default_Ignorable_Code_Point}\u2800';
+final _unpairedSurrogate = RegExp(r'\p{Cs}', unicode: true);
 final _writing = RegExp('[^\\s\\p{Cc}\\p{Cf}$_invisibleForms]', unicode: true);
 final _visibleCharacter = RegExp('[^\\p{P}\\p{C}\\s$_invisibleForms]', unicode: true);
 
@@ -196,8 +216,10 @@ Map<String, dynamic> socialJson(String text) {
   if (thought != null) trimmed = trimmed.substring(thought.end).trim();
   // Allow prose around one answer block without selecting among multiple objects or fences.
   // Excluding LF here prevents retrying the body from each opening blank line.
+  // Inline backticks are prose; a longer closing fence must not split into prose.
   final fenced = RegExp(
-    r'^[^`<>{}\[\]]*```(?:json)?[^\S\n]*\n([\s\S]*?)\n[ \t]*```[^`<>{}\[\]]*$',
+    r'^(?:(?!```)[^<>{}\[\]])*```(?:json)?[^\S\n]*\n'
+    r'([\s\S]*?)\n[ \t]*```(?!`)(?:(?!```)[^<>{}\[\]])*$',
     caseSensitive: false,
   ).firstMatch(trimmed);
   final value = jsonDecode(fenced?.group(1)?.trim() ?? trimmed);

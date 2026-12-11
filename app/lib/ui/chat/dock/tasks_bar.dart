@@ -89,6 +89,7 @@ abstract final class DockTasks {
   static List<DockTask> of({
     required List<SessionSummary> sessions,
     required Set<String> interrupted,
+    required Set<String> unread,
     required String? current,
     required String untitled,
   }) {
@@ -98,20 +99,22 @@ abstract final class DockTasks {
       final onScreen = session.sessionId == current;
       final stopped = !session.running && interrupted.contains(session.sessionId);
       final active = session.running || stopped;
-      // Everything without work stays out, except the conversation on screen.
-      if (!active && !onScreen) continue;
+      // Finished but never opened: worth a row until the conversation is opened.
+      final done = !active && !onScreen && unread.contains(session.sessionId);
+      // Everything else stays out, except the conversation on screen.
+      if (!active && !done && !onScreen) continue;
       final title = session.title?.trim();
       final task = DockTask(
         sessionId: session.sessionId,
         title: title == null || title.isEmpty ? untitled : title,
-        // A conversation with work keeps its row; the tinted one that has no
-        // work of its own is a marker, not a task.
-        kind: active ? DockTaskKind.running : DockTaskKind.idle,
+        // A conversation with something to show keeps its row; the tinted one
+        // with nothing of its own is a marker, not a task.
+        kind: active ? DockTaskKind.running : (done ? DockTaskKind.finished : DockTaskKind.idle),
         updatedAt: session.updatedAt,
         stopped: stopped,
         current: onScreen,
       );
-      if (active) {
+      if (active || done) {
         out.add(task);
       } else {
         here = task;
@@ -123,17 +126,21 @@ abstract final class DockTasks {
     return out;
   }
 
-  /// Whether the list holds work (the conversation on screen alone is not a
-  /// reason for the bar to exist).
-  static bool hasWork(List<DockTask> tasks) => tasks.any((t) => t.kind == DockTaskKind.running);
+  /// Whether the list holds anything to go to (the conversation on screen alone
+  /// is not a reason for the bar to exist): running, cut short, or finished and
+  /// not opened yet.
+  static bool hasWork(List<DockTask> tasks) =>
+      tasks.any((t) => t.kind == DockTaskKind.running || t.kind == DockTaskKind.finished);
 
   /// 「2 个在跑 · 1 个已中断」, empty parts left out.
   static String summary(List<DockTask> tasks, L10n l10n) {
     final running = tasks.where((t) => t.kind == DockTaskKind.running && !t.stopped).length;
     final stopped = tasks.where((t) => t.stopped).length;
+    final finished = tasks.where((t) => t.kind == DockTaskKind.finished).length;
     return [
       if (running > 0) l10n.dockTasksRunning(running),
       if (stopped > 0) l10n.dockTasksInterrupted(stopped),
+      if (finished > 0) l10n.dockTasksFinished(finished),
     ].join(' · ');
   }
 }
@@ -267,6 +274,7 @@ class _Counts extends StatelessWidget {
     final dsh = DshColors.of(context);
     final running = tasks.where((t) => t.kind == DockTaskKind.running && !t.stopped).length;
     final stopped = tasks.where((t) => t.stopped).length;
+    final finished = tasks.where((t) => t.kind == DockTaskKind.finished).length;
     const barWidth = 28.0;
     const barThickness = 3.0;
     Widget segment(int value, Color color) => Expanded(
@@ -282,6 +290,7 @@ class _Counts extends StatelessWidget {
         children: [
           if (running > 0) segment(running, colors.primary),
           if (stopped > 0) segment(stopped, dsh.warning),
+          if (finished > 0) segment(finished, dsh.textTertiary),
         ],
       ),
     );

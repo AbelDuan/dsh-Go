@@ -9,6 +9,7 @@ import '../../../l10n/l10n.dart';
 import '../../../state/chat_state.dart';
 import '../../../state/goal_dock_state.dart';
 import '../../../state/interrupted_turns_state.dart';
+import '../../../state/session_attention_state.dart';
 import '../../../state/sessions_state.dart';
 import 'dock_pill.dart';
 import 'goal_bar.dart';
@@ -96,6 +97,7 @@ class TasksDockSlot extends ConsumerWidget {
         : DockTasks.of(
             sessions: sessions,
             interrupted: ref.watch(interruptedTurnsProvider),
+            unread: ref.watch(unreadSessionIdsProvider),
             current: current,
             untitled: context.l10n.dockTasksUntitled,
           );

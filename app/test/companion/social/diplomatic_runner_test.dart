@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:dsh_app/companion/social/diplomatic_runner.dart';
 import 'package:dsh_app/companion/social/social_generation.dart';
@@ -19,6 +20,12 @@ const _last = {
   'reportForGuestOwner': ['我把松针茶搁在他晒线的窗台上。', '他送我的线轴书签还缠着一小圈风筝线。', '我回来就夹在上回没读完的那页了。'],
   'reportForHostOwner': ['我走时那罐茶还在晒太阳。', '要是下午起风，记得给线轴压块石头。'],
 };
+
+const _invalidUtf16Dialogue =
+    r'{"guestGift":"mint tea","hostGift":"bookmark",'
+    r'"rounds":[{"guest":"REJECTED_UTF16\ud800","host":"Come in."}]}';
+const _invalidUtf16Reports =
+    r'{"reportForGuestOwner":["REJECTED_UTF16\udc00"],"reportForHostOwner":["The tea is on the sill."]}';
 
 SocialModel _script(List<Object> replies, List<String> inputs) =>
     ({required system, required input, required maxTokens, cancelled}) async {
@@ -208,6 +215,46 @@ void main() {
       expect(visit.transcript.first.text, '我带了一罐松针茶。');
       expect(visit.reportForGuestOwner, (_last['reportForGuestOwner'] as List).join(locale == 'en' ? ' ' : ''));
       expect(inputs.every((input) => !input.contains(text)), isTrue);
+    }
+  });
+
+  test('dialogue and reports repair lone surrogates without retrying either stage', () async {
+    const spoken = 'Cafe\u0301 tea is warm. 👩🏽‍🌾';
+    final dialogue = jsonEncode({
+      'guestGift': 'cafe\u0301 tea',
+      'hostGift': 'paper crane ❤️',
+      'rounds': [
+        {'guest': spoken, 'host': 'The cups are on the windowsill.'},
+      ],
+    });
+    final reports = jsonEncode({
+      'reportForGuestOwner': [spoken, '', '', '', jsonDecode(r'"\ud800"')],
+      'reportForHostOwner': ['The cups are drying.', '', '', jsonDecode(r'"\udc00"')],
+    });
+    for (final (first, last, text, gift, hostReport) in [
+      (_invalidUtf16Dialogue, _invalidUtf16Reports, 'REJECTED_UTF16\uFFFD', 'mint tea', 'The tea is on the sill.'),
+      (dialogue, reports, spoken, 'cafe\u0301 tea', 'The cups are drying.'),
+    ]) {
+      final budgets = <int>[];
+      final visit = await DiplomaticRunner(({required system, required input, required maxTokens, cancelled}) async {
+        budgets.add(maxTokens);
+        return maxTokens == 1800 ? first : last;
+      }, () => 'en').run(guest: _guest, host: _host, gift: VisitGift.tea);
+      expect(budgets, [1800, 1000]);
+      expect(visit.transcript.first.text, text);
+      expect(visit.guestGift, gift);
+      expect(visit.reportForGuestOwner, text);
+      expect(visit.reportForHostOwner, hostReport);
+      for (final shown in [
+        ...visit.transcript.map((line) => line.text),
+        visit.guestGift,
+        visit.hostGift,
+        visit.reportForGuestOwner,
+        visit.reportForHostOwner,
+      ]) {
+        final paragraph = (ui.ParagraphBuilder(ui.ParagraphStyle())..addText(shown)).build();
+        paragraph.dispose();
+      }
     }
   });
 
