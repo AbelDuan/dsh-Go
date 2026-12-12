@@ -574,3 +574,16 @@ cp app-arm64-release.apk /data/local/tmp/dshgo.apk && pm install -r -d /data/loc
   `timeout_ms` 会直接回 `invalidArguments`（看起来像命令被拦，其实是参数超限）。装 APK 要拆两步：`cat src > /data/local/tmp/x.apk`
   再 `pm install -r -d /data/local/tmp/x.apk`，每步都在 60 秒内。`cp`/`dd` 大文件同样受这条限制，别误判成白名单。
 
+### 1.18 锁屏后连唤醒都做不到（root 有余，闸门不让）
+
+- **现象**：屏幕一熄/一锁，`android_shell` 一律回 `errorCode: locked`，连 `input keyevent 224`（唤醒）都发不出去；
+  记忆里写的「自己亮屏解锁」从来没真正生效过。
+- **根因（不是权限）**：root 是好的（`uid=0 … u:r:ksu:s0`）。拦在 `PhoneAndroidShell.run` 的第一行——
+  `if (locked()) return failure("locked")`，而 `isLocked() = km.isKeyguardLocked || !power.isInteractive`。
+  **闸门把开闸的手也挡住了**，形成死锁：要唤醒得先解锁，要解锁得先能发命令。
+- **修法（2026-12-13，`9a15983c8`）**：加 `wakesWhileLocked(command)`，只放行完整匹配的这几类：
+  `input keyevent 224|82|26`、`wm dismiss-keyguard`、`input swipe x1 y1 x2 y2 [ms]`、`input tap x y`、
+  `input text <1–64 位 [0-9A-Za-z#*]>`。整条匹配，带 `;`、管道、重定向或多一个词都不通过；其余命令照旧等解锁。
+  `live()` 用同一个判断，否则命令会在启动后被立刻 stop。
+- **注意**：`mcp__phone__screen` / `tap` 这类 UI 工具另有自己的锁屏闸门，解锁后自然恢复；`android_shell` 是解锁的入口。
+
