@@ -34,6 +34,26 @@ object PhoneAndroidShell {
                 it.code == 0x061c || it.code in 0x200e..0x200f || it.code in 0x202a..0x202e || it.code in 0x2066..0x2069
         }
 
+    /**
+     * The commands that lift the lock this gate itself enforces: wake the screen, draw the keyguard
+     * away, type the unlock code on it, and press its keys. Each is a whole-command match, so
+     * nothing can ride along — `;`, a pipe, a redirection or one extra word all fail to match, and
+     * while the phone is locked there is no other screen these could reach.
+     */
+    private val WAKING = listOf(
+        Regex("""input keyevent (224|82|26|KEYCODE_WAKEUP|KEYCODE_MENU)"""),
+        Regex("""wm dismiss-keyguard"""),
+        Regex("""input swipe \d{1,5} \d{1,5} \d{1,5} \d{1,5}( \d{1,5})?"""),
+        Regex("""input tap \d{1,5} \d{1,5}"""),
+        Regex("""input text [0-9A-Za-z#*]{1,64}"""),
+    )
+
+    /** Whether [command] only wakes the screen or works the keyguard. */
+    fun wakesWhileLocked(command: String): Boolean {
+        val whole = command.trim()
+        return WAKING.any { it.matches(whole) }
+    }
+
     fun failure(code: String): Map<String, Any?> = linkedMapOf(
         "started" to false, "backend" to null, "uid" to null, "exitCode" to null,
         "stdout" to "", "stderr" to "", "timedOut" to false, "cancelled" to (code == "cancelled"),
@@ -52,11 +72,14 @@ object PhoneAndroidShell {
     fun run(request: Request, owner: PhoneTasks.Owner, tasks: PhoneTasks, scope: SerialWorker.Scope,
             executor: PhoneShellExecutor?, enabled: () -> Boolean, locked: () -> Boolean,
             gate: () -> UserGate?, autoApprove: () -> Boolean, ui: PhoneUiText): Map<String, Any?> {
-        fun live() = tasks.isCurrent(owner) && !tasks.isPaused && enabled() && !locked() &&
+        // Waking the screen is how the lock this gate enforces gets lifted; everything else still
+        // waits for the phone to be unlocked (2026-12-13).
+        val waking = wakesWhileLocked(request.command)
+        fun live() = tasks.isCurrent(owner) && !tasks.isPaused && enabled() && (waking || !locked()) &&
             !Thread.currentThread().isInterrupted
         // 通道未开启 / 锁屏 / 本轮已结束 refuse this one command; they never end the turn.
         if (!enabled()) return failure("disabled")
-        if (locked()) return failure("locked")
+        if (locked() && !waking) return failure("locked")
         if (!tasks.isCurrent(owner) || tasks.isPaused || Thread.currentThread().isInterrupted) return failure("stopped")
         if (executor == null) return failure("unsupported")
         val result = executor.execute(owner.taskId, request.command, request.timeoutMs, ::live) { backend, uid ->
