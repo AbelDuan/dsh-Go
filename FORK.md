@@ -594,3 +594,15 @@ cp app-arm64-release.apk /data/local/tmp/dshgo.apk && pm install -r -d /data/loc
   `live()` 用同一个判断，否则命令会在启动后被立刻 stop。
 - **注意**：`mcp__phone__screen` / `tap` 这类 UI 工具另有自己的锁屏闸门，解锁后自然恢复；`android_shell` 是解锁的入口。
 
+### 1.19 熄屏后本轮直接结束，同一轮里发不出唤醒
+
+- **现象**：连续两次「熄屏 → 想唤醒」都失败，报「你停止了本轮手机操作…下一轮会恢复」（或 ENV 版
+  「手机操控被系统中断（熄屏或无障碍断开）」）。§1.18 的白名单因此从来没被真正用上。
+- **根因**：`PhoneControl` 收到 `ACTION_SCREEN_OFF` 就 `sessions.stopAll("熄屏", SCREEN_OFF)`，
+  把**所有 task 的本轮**结束掉；`PhoneAndroidShell.run` 的 `!tasks.isCurrent(owner)` 于是对同一轮后续命令返回 stopped。
+  一轮 = 一次 assistant 回合里的全部工具调用，所以熄屏之后这一轮再也不可能发出唤醒（§1.18 的门已经让开，这道门又关上）。
+- **修法（2026-12-13）**：熄屏不再 `stopAll`，只保留 `requestInterrupt`/`finishInterrupt` 这一对（打断后台工作）
+  与 `stopSelfChecks()`。安全性由 `locked()` 保证：熄屏后除 §1.18 白名单（唤醒/解锁）外一切照旧判 locked；
+  已经在跑的工具由 `live()` 的 `!locked()` 立刻停。
+- **收益**：熄屏 → `input keyevent 224` → 上滑 → 输码，**同一轮**能完成，不必等用户回一句话。
+

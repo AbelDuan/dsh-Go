@@ -974,7 +974,11 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
                 stopSelfChecks()
                 preview.refresh()
                 background.requestInterrupt {
-                    sessions.stopAll("熄屏", PhoneTasks.StopSource.SCREEN_OFF) // l10n:keep agent stop reason
+                    // 熄屏 narrows this turn to waking and unlocking (PhoneAndroidShell.wakesWhileLocked)
+                    // instead of ending it. Ending it here meant the screen could never be woken from
+                    // this app: the gate that refuses everything while `locked()` also closed the one
+                    // path that lifts the lock (2026-12-13). Every other action is still refused —
+                    // `locked()` covers them — and a tool already running is stopped by `live()`.
                 }
                 cleanupIo.execute { background.finishInterrupt() }
             }

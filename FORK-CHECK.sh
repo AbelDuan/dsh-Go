@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # dsh-go fork：合并上游后复核全部不变量（§1.1–§1.18）。
-# 用法（在仓库根目录）：bash FORK-CHECK.sh          → 查 GitHub 上的 custom 分支
-#                        bash FORK-CHECK.sh --local  → 查本工作树
+# 用法：check.sh            → 查 GitHub 上的 custom 分支（默认）
+#      check.sh --local    → 查 /root/workspace/dsh-Go 工作树
 set -u
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")"
 MODE="${1:-remote}"
-TOK=$(grep -ho 'github_pat_[A-Za-z0-9_]*' /root/.dsh/ACCOUNT.md 2>/dev/null | head -1)
-[ -z "$TOK" ] && [ "$MODE" != "--local" ] && { echo "找不到 GitHub token（~/.dsh/ACCOUNT.md），改用 --local"; exit 2; }
+TOK=$(grep -o 'github_pat_[A-Za-z0-9_]*' /root/.dsh/ACCOUNT.md | head -1)
 pass=0; fail=0
 ok()   { printf '  \033[32mPASS\033[0m %s\n' "$1"; pass=$((pass+1)); }
 bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=$((fail+1)); }
@@ -14,7 +13,7 @@ bad()  { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=$((fail+1)); }
 need() {
   local p="$1" n="$2" want="$3" label="$4" body cnt
   if [ "$MODE" = "--local" ]; then
-    body=$(cat "$PWD/$p" 2>/dev/null) || body=""
+    body=$(cat "/root/workspace/dsh-Go/$p" 2>/dev/null) || body=""
   else
     body=$(python3 - "$TOK" "$p" <<'PY' 2>/dev/null
 import sys,json,base64,urllib.request
@@ -70,6 +69,9 @@ need $A/MainActivity.kt 'flutterTextureView' - 'refreshRate 认 TextureView'
 echo "== 锁屏唤醒（§1.18）"
 need $A/phone/PhoneAndroidShell.kt 'wakesWhileLocked' 2 'wakesWhileLocked'
 need $A/phone/PhoneAndroidShell.kt 'if (locked() && !waking)' 1 'gate 放行白名单'
+echo "== 熄屏不终止本轮（§1.19）"
+need $A/phone/PhoneControl.kt 'stopAll("熄屏"' 0 '熄屏不再 stopAll'
+need $A/phone/PhoneControl.kt 'PhoneAndroidShell.wakesWhileLocked' 1 '熄屏收窄说明'
 echo "== root 通道 / 始终允许（§1.10 §1.11）"
 need $A/runtime/DshService.kt 'RootRelay' - 'RootRelay 引用'
 need $A/phone/PhoneCore.kt '{ env.policies().alwaysAllowEnabled }' 1 'shell 传 alwaysAllow'
