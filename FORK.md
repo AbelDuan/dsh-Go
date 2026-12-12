@@ -554,3 +554,19 @@ cp app-arm64-release.apk /data/local/tmp/dshgo.apk && pm install -r -d /data/loc
 
 注意：`android_shell` 工具对带 APK 路径的 `pm install` 一律返回 `invalidArguments`，装机要走
 `~/.dsh/root-relay/rsh`。
+### 1.17 运行任务时偶发整屏白（#EBF1FE），关掉窗口才恢复
+
+- **现象**：跑任务期间偶尔整屏淡蓝白，状态栏还在；把 dsh 的窗口移走/切走后恢复。
+- **根因（2026-12-12 logcat 实证）**：Flutter 默认用 `FlutterSurfaceView`。`onPause` 时它把 buffer 交回合成器
+  （`wm_on_paused_called` → `visibilityChanged false` → `surfaceDestroyed`），返回时再 `surfaceCreated`（这次隔了 10 秒）。
+  这期间「最近任务」里的 dsh 卡片只剩窗口自己的底色 —— `NormalTheme` 的 `launch_background_top` = **#EBF1FE**，
+  与截图完全一致 —— 看起来就是白屏。
+- **修法**：`AndroidManifest.xml` 给 `.MainActivity` 加
+  `<meta-data android:name="io.flutter.embedding.android.RenderMode" android:value="texture" />`。
+  Flutter 的 `FlutterActivityAndFragmentDelegate.onCreateView` 按 `host.getRenderMode()` 选视图，`texture` 就走
+  `FlutterTextureView`；它把内容留在本窗口图层里，快照就有最后那一帧。
+- **踩过的坑**：这个 Flutter 版本 `FlutterActivity` **没有**可覆写的 `createFlutterView()` / `shouldCreateFlutterSurfaceView()`
+  （编译期 `overrides nothing`，两次构建都挂在这），只有上面这个 meta-data 开关。
+- **连带改动**：`MainActivity.applyRefreshRate()` 原来找 `SurfaceView` 投票，改成找 `TextureView`，用
+  `Surface(textureView.surfaceTexture).setFrameRate(...)`（用完即 release，不影响纹理）。
+
