@@ -21,7 +21,6 @@ import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
 import io.flutter.embedding.android.FlutterActivity
-import io.flutter.embedding.android.FlutterTextureView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
@@ -51,15 +50,16 @@ class MainActivity : FlutterActivity() {
      * notifications. Plugins are registered once, with the engine.
      */
     /**
-     * Flutter draws into a [FlutterTextureView], not its default SurfaceView.
+     * Flutter draws into a TextureView, not its default SurfaceView.
      *
      * A SurfaceView gives its buffer to the compositor as a separate layer and hands that layer back
      * in onPause; what the recents card and the window transition then show for this task is the
      * window's own background — `NormalTheme`'s `launch_background_top`, the pale #EBF1FE — which
      * reads as a whole-screen white (2026-12-12, while a turn was running). A TextureView keeps its
      * content inside this window's layer, so the snapshot keeps the frame that was last on screen.
+     * Flutter builds the view itself once this says no (FlutterActivity gives a TextureView).
      */
-    override fun createFlutterView(): View = FlutterTextureView(this).apply { isOpaque = true }
+    override fun shouldCreateFlutterSurfaceView(): Boolean = false
 
     override fun provideFlutterEngine(context: Context): FlutterEngine = DshFlutterEngine.getOrCreate(context)
 
