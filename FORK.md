@@ -446,6 +446,13 @@ git push origin custom
     （在 `GoalDockSlot(...)` 之后）。上游频繁给 `ChatScreen` 加参数（如 `back`），文本合并会留旧构造函数，
     报 `No named parameter with the name 'back'`。
 
+14. **`AndroidManifest.xml` / `MainActivity.kt`（§1.17）**：`io.flutter.embedding.android.RenderMode=texture`
+    那条 meta-data 是白屏修复的全部；上游若重写 activity 段会把它冲掉。`applyRefreshRate()` 整段上游改过两次
+    （先加 `WeakReference` 缓存、再加 `cachedMaxMode`），冲突时取上游那份、只把「找 SurfaceView」换成「找 TextureView」。
+15. **`phone/PhoneAndroidShell.kt`（§1.18）**：和 `PhoneCore.kt` 一样是每轮热文件。冲突时取上游，重放两处：
+    `WAKING` 白名单 + `wakesWhileLocked()`，以及 `run()` 里的 `val waking = …` / `if (locked() && !waking)` / `live()` 共用判断。
+16. **合并后一律跑 `bash FORK-CHECK.sh`**（30 项，§1.1–§1.18 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修。
+
 ### 2.1 让 AI 合并与出包（本机固定流程）
 
 本机（aarch64 proot）出不了 APK，也没有 github.com 直连；走 API + Actions，口令是「合并上游并出包」。
