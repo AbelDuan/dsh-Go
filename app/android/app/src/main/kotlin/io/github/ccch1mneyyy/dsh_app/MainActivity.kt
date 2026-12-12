@@ -49,18 +49,6 @@ class MainActivity : FlutterActivity() {
      * Dart running, and with it the event subscriptions behind turn-finished / needs-you
      * notifications. Plugins are registered once, with the engine.
      */
-    /**
-     * Flutter draws into a TextureView, not its default SurfaceView.
-     *
-     * A SurfaceView gives its buffer to the compositor as a separate layer and hands that layer back
-     * in onPause; what the recents card and the window transition then show for this task is the
-     * window's own background — `NormalTheme`'s `launch_background_top`, the pale #EBF1FE — which
-     * reads as a whole-screen white (2026-12-12, while a turn was running). A TextureView keeps its
-     * content inside this window's layer, so the snapshot keeps the frame that was last on screen.
-     * Flutter builds the view itself once this says no (FlutterActivity gives a TextureView).
-     */
-    override fun shouldCreateFlutterSurfaceView(): Boolean = false
-
     override fun provideFlutterEngine(context: Context): FlutterEngine = DshFlutterEngine.getOrCreate(context)
 
     override fun shouldDestroyEngineWithHost(): Boolean = false

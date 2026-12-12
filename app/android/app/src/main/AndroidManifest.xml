@@ -89,6 +89,12 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- Flutter draws into a TextureView, not its default SurfaceView (MainActivity.
+                 shouldCreateFlutterSurfaceView is gone from Flutter; this meta-data is the
+                 supported switch). A SurfaceView gives its buffer back in onPause, and the
+                 task's recents card then shows this window's own background — the pale
+                 #EBF1FE of NormalTheme — which reads as a white screen (2026-12-12). -->
+            <meta-data android:name="io.flutter.embedding.android.RenderMode" android:value="texture" />
             <!-- Links are handled exclusively by LinksPlugin. -->
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
             <!-- No launcher intent-filter here: the launcher entries are the aliases below.
