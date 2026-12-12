@@ -25,9 +25,9 @@ phone 层重构等）合进 `custom`（合并提交 `77dad43c3`，随后两个�
 > release，**相同就什么都不做**（连 sync 都不用跑）；出现新版本号才按 §2.1 合并出包。
 > 理由：493 个提交一轮的合并要花 40 分钟以上，且上游随时还会再推，追 `main` 没有终点。
 
-**本机装机**：`versionCode 12112358` / `versionName 1.8.2`（2026-12-12 00:18 覆盖安装，数据保留），
+**本机装机**：`versionCode 12130122` / `versionName 1.8.2`（2026-12-13 01:59 覆盖安装，含 §1.17 TextureView 修复），
 证书 `CN=dsh-go`（SHA-256 `acd9272d…d49908`），APK 归档
-`/sdcard/Download/DSH-Go/builds/dsh-Go/12112358/`。
+`/sdcard/Download/DSH-Go/builds/dsh-Go/12130122/`。
 
 ---
 
@@ -569,4 +569,8 @@ cp app-arm64-release.apk /data/local/tmp/dshgo.apk && pm install -r -d /data/loc
   （编译期 `overrides nothing`，两次构建都挂在这），只有上面这个 meta-data 开关。
 - **连带改动**：`MainActivity.applyRefreshRate()` 原来找 `SurfaceView` 投票，改成找 `TextureView`，用
   `Surface(textureView.surfaceTexture).setFrameRate(...)`（用完即 release，不影响纹理）。
+- **验证（2026-12-13 01:59 装机 `12130122`）**：home → 最近任务，DSH Go 卡片显示完整对话界面（修前是整片 #EBF1FE）。
+- **顺带摸清 `android_shell` 的两条硬限制**：`MAX_COMMAND_BYTES = 2048`、`MAX_TIMEOUT_MS = 60000` —— 传超过 60 秒的
+  `timeout_ms` 会直接回 `invalidArguments`（看起来像命令被拦，其实是参数超限）。装 APK 要拆两步：`cat src > /data/local/tmp/x.apk`
+  再 `pm install -r -d /data/local/tmp/x.apk`，每步都在 60 秒内。`cp`/`dd` 大文件同样受这条限制，别误判成白名单。
 
