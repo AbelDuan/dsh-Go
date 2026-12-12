@@ -22,7 +22,6 @@ import android.view.View
 import android.view.ViewGroup
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.android.FlutterTextureView
-import io.flutter.embedding.android.FlutterView
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
 import io.flutter.plugin.common.MethodChannel
@@ -60,7 +59,7 @@ class MainActivity : FlutterActivity() {
      * reads as a whole-screen white (2026-12-12, while a turn was running). A TextureView keeps its
      * content inside this window's layer, so the snapshot keeps the frame that was last on screen.
      */
-    override fun createFlutterView(): FlutterView = FlutterTextureView(this).apply { isOpaque = true }
+    override fun createFlutterView(): View = FlutterTextureView(this).apply { isOpaque = true }
 
     override fun provideFlutterEngine(context: Context): FlutterEngine = DshFlutterEngine.getOrCreate(context)
 
