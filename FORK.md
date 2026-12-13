@@ -453,6 +453,17 @@ git push origin custom
     `WAKING` 白名单 + `wakesWhileLocked()`，以及 `run()` 里的 `val waking = …` / `if (locked() && !waking)` / `live()` 共用判断。
 16. **合并后一律跑 `bash FORK-CHECK.sh`**（30 项，§1.1–§1.18 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修。
 
+### 1.20 「另一个对话使用」是残留租约，不是识别到别人在操作
+
+- **现象**：`android_shell` 反复回「屏幕或应用资源正被另一个对话使用，已等待 30 秒」，连 `id` 都发不出去；
+  屏幕上那个会话其实早就「已停止」（2026-12-13，卡了半个多小时）。
+- **机制**：主屏是全局租约（`mainHolder`），`acquire()` 等待 30 秒后放弃。持有者按 `settle()` 释放，
+  而 `settle` 在 `cleanupFailed` 为真时**永远 return**（要等清理重试成功）→ 一个清理失败的会话就把主屏永久占住。
+  这不是「检测到有人操作」，App 没有那种机制；停手只有 USER / SCREEN_OFF / ENVIRONMENT 三种来源。
+- **修法（`8adf0d4be`）**：`reclaimIdleMain(task)` —— 持有者快照已不 active、且没有 pending/running/closing/cancelling
+  时，直接放掉 `mainHolder`（它自己的清理继续重试，只让出租约）。两处 blocker 判定前都调用。
+- **排查要点**：遇到这条提示先看任务条/抽屉里还有哪个会话「正在运行」；那是持有者。真在跑就别抢，是排队；已停止就是这条 bug。
+
 ### 2.0 版本号与包名：与上游发布版逐位一致
 
 - **包名**：`io.github.ccch1mneyyy.dsh_app`，与上游 `namespace`/`applicationId` 相同（上游 `build.gradle.kts`），
