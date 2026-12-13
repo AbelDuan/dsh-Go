@@ -97,8 +97,11 @@ class PhoneA11yService : AccessibilityService() {
 
     private val screenOff = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            // l10n:keep agent stop reason
-            if (intent.action == Intent.ACTION_SCREEN_OFF) stopAll("屏幕关闭了", PhoneTasks.StopSource.SCREEN_OFF)
+            // 熄屏 narrows this turn to waking and unlocking (PhoneAndroidShell.wakesWhileLocked)
+            // instead of ending it — the same decision PhoneControl's receiver makes. Ending it here
+            // was the third gate: this service's own receiver stopped every task on screen off, so
+            // the screen could never be woken from this app (2026-12-13).
+            if (intent.action == Intent.ACTION_SCREEN_OFF) invalidateOverlayWindowContext()
         }
     }
 
