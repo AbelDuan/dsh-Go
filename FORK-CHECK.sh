@@ -72,6 +72,8 @@ need $A/phone/PhoneAndroidShell.kt 'if (locked() && !waking)' 1 'gate 放行白�
 echo "== 熄屏不终止本轮（§1.19）"
 need $A/phone/PhoneControl.kt 'stopAll("熄屏"' 0 '熄屏不再 stopAll'
 need $A/phone/PhoneControl.kt 'PhoneAndroidShell.wakesWhileLocked' 1 '熄屏收窄说明'
+echo "== 空闲持有者回收（§1.20）"
+need $A/phone/PhoneTaskSessions.kt 'reclaimIdleMain' 3 'reclaimIdleMain（定义+两处调用）'
 echo "== root 通道 / 始终允许（§1.10 §1.11）"
 need $A/runtime/DshService.kt 'RootRelay' - 'RootRelay 引用'
 need $A/phone/PhoneCore.kt '{ env.policies().alwaysAllowEnabled }' 1 'shell 传 alwaysAllow'
