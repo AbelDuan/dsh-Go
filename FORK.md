@@ -453,6 +453,19 @@ git push origin custom
     `WAKING` 白名单 + `wakesWhileLocked()`，以及 `run()` 里的 `val waking = …` / `if (locked() && !waking)` / `live()` 共用判断。
 16. **合并后一律跑 `bash FORK-CHECK.sh`**（30 项，§1.1–§1.18 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修。
 
+### 2.0 版本号与包名：与上游发布版逐位一致
+
+- **包名**：`io.github.ccch1mneyyy.dsh_app`，与上游 `namespace`/`applicationId` 相同（上游 `build.gradle.kts`），
+  `variantSuffix` 只用在不带后缀的 release 上，所以装机包名就是上游那个。
+- **versionName**：取 `pubspec.yaml` 的 `1.8.2`，合并上游时自然同步。
+- **versionCode**：上游规则是「构建分钟」= `(year-2026)*1e8 + MMDDhhmm`（`tooling/build_number.py`，
+  `build.gradle.kts` 里 `flutter.versionCode.takeIf { it > 1 } ?: buildMinuteVersionCode()`）。
+  我们每次构建都比上游晚 → 号必然更大 → **App 内「检查更新」永远认为已是最新**，看不出上游发版。
+- **对策**：`tooling/upstream-version.txt` 只放一行数字 = 当前基线 release 的 versionCode（现在 `12110132`，
+  来自上游 `update.json` 的 `"version": "1.8.2+12110132"`）。CI 构建时用它作 `--build-number`，
+  于是装机版本逐位等于上游发布版。**每次合并上游后要更新这个数字**，否则版本停在上一个基线。
+- 上游发新版后：它的 versionCode 更大 → App 会提示更新 → 那就是「该合并了」的信号。
+
 ### 2.1 让 AI 合并与出包（本机固定流程）
 
 本机（aarch64 proot）出不了 APK，也没有 github.com 直连；走 API + Actions，口令是「合并上游并出包」。
