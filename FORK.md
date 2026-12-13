@@ -464,6 +464,21 @@ git push origin custom
   时，直接放掉 `mainHolder`（它自己的清理继续重试，只让出租约）。两处 blocker 判定前都调用。
 - **排查要点**：遇到这条提示先看任务条/抽屉里还有哪个会话「正在运行」；那是持有者。真在跑就别抢，是排队；已停止就是这条 bug。
 
+### 1.21 锁屏唤醒的最后一道门，以及多后台 / 空白卡片（2026-12-13）
+
+- **第四道门（真正挡住唤醒的那道）**：`PhoneCore.prepareCall` 里
+  `PhoneToolCatalog.ANDROID_SHELL -> { if (env.isLocked()) return failure("locked") }`。
+  它在 `PhoneAndroidShell.run` **之前**执行，所以 §1.18 的白名单从来没轮到过 —— 改完 §1.18 / §1.19 / 无障碍那份
+  receiver 之后 `input keyevent 224` 依旧回 `locked`，原因就在这。修法：同一套判断
+  `if (env.isLocked() && !PhoneAndroidShell.wakesWhileLocked(shell.command))`。
+- **多后台 + 空白卡片**：`MainActivity` 原为 `launchMode="singleTop"` + `taskAffinity=""`（空 affinity → 每个桌面
+  alias 各自一个任务）。全进程共用一个 `FlutterEngine`（`provideFlutterEngine` + cache），而只有当前 attach 的
+  FlutterView 会画，其余任务在最近任务里就是一张纯白卡片。修法：`singleTask` + 默认 affinity（= 应用 id）。
+- **实测（装机 `12110132-g4`，15:57）**：`input keyevent 26` → `input keyevent 224`（此前恒 `locked`）→
+  `input swipe` → `input text 080808` → `input keyevent 66` → `isKeyguardShowing=false`；
+  最近任务里只剩一张 DSH Go 卡，内容完整（不再是白卡）。
+- **附带事实**：`am task remove` 在 API 37 已不存在，清残留任务只能靠系统或手动划掉。
+
 ### 2.0 版本号与包名：与上游发布版逐位一致
 
 - **包名**：`io.github.ccch1mneyyy.dsh_app`，与上游 `namespace`/`applicationId` 相同（上游 `build.gradle.kts`），

@@ -45,7 +45,7 @@ need $A/phone/a11y/EdgeBeam.kt 'uniform float4 radii' 1 'beam 四角半径'
 need $A/phone/a11y/EdgeBeam.kt 'r < 0.5' 1 'beam 圆角判定'
 echo "== 宠物（§1.2 §1.4 §1.8 §1.9 §1.14）"
 need $A/phone/a11y/PhoneA11yService.kt 'computeImmersive' 3 'immersive 计算'
-need $A/phone/a11y/PhoneA11yService.kt 'invalidateOverlayWindowContext' 4 '窗口上下文失效'
+need $A/phone/a11y/PhoneA11yService.kt 'invalidateOverlayWindowContext' 5 '窗口上下文失效'
 need $A/pet/OverlayPolicy.kt 'val asking = bubble != null || holding' 1 '气泡/托举判定'
 need $A/pet/OverlayPolicy.kt '"locked"' 1 '锁屏短语'
 need $A/pet/PetOverlay.kt 'marginX = 0' 5 '吸附 marginX=0'
@@ -66,12 +66,15 @@ echo "== 白屏（§1.17）"
 need app/android/app/src/main/AndroidManifest.xml 'io.flutter.embedding.android.RenderMode' 1 'RenderMode=texture'
 need app/android/app/src/main/AndroidManifest.xml 'android:value="texture"' 1 'texture 值'
 need $A/MainActivity.kt 'flutterTextureView' - 'refreshRate 认 TextureView'
-echo "== 锁屏唤醒（§1.18）"
+echo "== 锁屏唤醒（§1.18 §1.21）"
+need $A/phone/PhoneAndroidShell.kt 'wakesWhileLocked' 2 'wakesWhileLocked'
+need $A/phone/PhoneAndroidShell.kt 'if (locked() && !waking)' 1 'run 放行白名单'
+need $A/phone/PhoneCore.kt 'wakesWhileLocked' 1 'prepareCall 放行唤醒'
+need app/android/app/src/main/AndroidManifest.xml 'android:launchMode="singleTask"' 1 '单任务'
+need $A/phone/a11y/PhoneA11yService.kt 'SCREEN_OFF) stopAll' 0 '无障碍服务不再 stopAll'
+need $A/phone/PhoneControl.kt 'stopAll("熄屏"' 0 'PhoneControl 不再 stopAll'
 need $A/phone/PhoneAndroidShell.kt 'wakesWhileLocked' 2 'wakesWhileLocked'
 need $A/phone/PhoneAndroidShell.kt 'if (locked() && !waking)' 1 'gate 放行白名单'
-echo "== 熄屏不终止本轮（§1.19）"
-need $A/phone/PhoneControl.kt 'stopAll("熄屏"' 0 '熄屏不再 stopAll'
-need $A/phone/PhoneControl.kt 'PhoneAndroidShell.wakesWhileLocked' 1 '熄屏收窄说明'
 echo "== 空闲持有者回收（§1.20）"
 need $A/phone/PhoneTaskSessions.kt 'reclaimIdleMain' 3 'reclaimIdleMain（定义+两处调用）'
 echo "== root 通道 / 始终允许（§1.10 §1.11）"
