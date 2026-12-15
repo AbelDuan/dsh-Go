@@ -702,7 +702,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 | 2026-11-25 | `d73c679c3`（175 提交 / 165 文件） | 合并：`OverlayPolicy.kt`、`PetOverlay.kt`、`PhoneA11yService.kt` 三方合并**无冲突**（本 fork 对这三个文件的改动与上游不在同一处）；`EdgeSnap.kt`、`PetView.kt`、`EdgeBeam*`、`composer_strip.dart` 上游未动，直接用 `custom` 版本。合并后新增 §1.8 键盘避让与 §1.9 锁屏不显示 |
 | 2026-11-24 | `db9452d9` | fork 建立，`custom` = 上游 + 修复提交（`ba37627` 起） |
 | 2026-11-24 | `5ac52c368`（75+1 提交，146 个文件） | 合并提交 `a7a3593b8`；冲突 3 处，全在 `pet/PetOverlay.kt`（`onDragEnd` / `onDragCancel` / `askFresh`）：按上游新增的 `dockedRest()` 与 companion float 分支保留双方改动；`EdgeSnap.kt`、`EdgeSnapTest.kt` 三方合并无冲突 |
-| 2026-12-15 | 1.9.2（45 提交 / 300 文件） | 合并 `51ce08b5e`（23 个双方都改过的文件逐个三方合并：PhoneControl 熄屏段重放、PetOverlay 把 marginX=0 / clearOfIme / centerX 重放到上游 edgeRest+tucked 结构、tests 与 PhoneTaskJournal 取上游（上游自己实现了旧进程记录不再阻断）、chat_dock 同时保留 TimelineDockSlot 与 TasksDockSlot）。后续修 `ff57a98a5`（FORK-CHECK 预期：marginX 4、删 autoAcked；upstream-version 12140330）、`fb11af7c9`（rtbuild.py / proot-dns.mjs 取上游再重放 1500）、`4a478b351`（PhoneControl 多一个 `}`）。构建 `49462385028` 成功，APK 281 MB |
+| 2026-12-15 | 1.9.2（45 提交 / 300 文件） | 合并 `51ce08b5e`（23 个双方都改过的文件逐个三方合并：PhoneControl 熄屏段重放、PetOverlay 把 marginX=0 / clearOfIme / centerX 重放到上游 edgeRest+tucked 结构、tests 与 PhoneTaskJournal 取上游（上游自己实现了旧进程记录不再阻断）、chat_dock 同时保留 TimelineDockSlot 与 TasksDockSlot）。后续修 `ff57a98a5`（FORK-CHECK 预期：marginX 4、删 autoAcked；upstream-version 12140330）、`fb11af7c9`（rtbuild.py / proot-dns.mjs 取上游再重放 1500）、`4a478b351`（PhoneControl 多一个 `}`）。构建 `49462385028` 成功（APK 281 MB）；2026-12-15 12:51:57 装机 `12140330` / `1.9.2`，启动正常 |
 
 ## 7. 本机补丁备份
 
