@@ -479,6 +479,19 @@ git push origin custom
   最近任务里只剩一张 DSH Go 卡，内容完整（不再是白卡）。
 - **附带事实**：`am task remove` 在 API 37 已不存在，清残留任务只能靠系统或手动划掉。
 
+### 1.22 分屏 9:1 时 dsh 在「1」里不停重排（2026-12-15）
+
+- **现象**：小米分屏把 dsh 放到占 1 的那一侧，页面整页重排（侧栏→抽屉、标题换行、按钮堆叠）；
+  在 1 与 9 之间拖分隔条时不停重排。
+- **根因**：HyperOS 的「1」不是一个小窗口，而是把应用按完整大小推出屏幕；但 Flutter 拿到的
+  `MediaQuery.size.width` 只有七八十 dp。`WindowClass.of` 按 Material 3 断点（600 / 840）判成 `compact`，
+  全仓 171 处 `MediaQuery.sizeOf` / `LayoutBuilder` 跟着重算；拖动时宽度连续变化，每跨一次断点就再排一次。
+- **修法**：`app/lib/ui/shell/narrow_pane_guard.dart` 的 `NarrowPaneGuard`，在 `app.dart` 的
+  `MaterialApp.builder` 里包住页面：宽 < 320 且高 ≥ 480 时，把逻辑宽度固定为 320 并用 `ClipRect` +
+  `OverflowBox` 裁掉超出部分（同时清掉左右 `padding/viewPadding/viewInsets`，否则会吃掉窄列）。
+  内容按正常布局绘制、右边在屏外，不再重排。手机横放（矮）仍按真实宽度重排。
+- **验证**：装机后进入分屏，在 1↔9 之间拖动，观察 `MediaQuery` 是否保持 320。
+
 ### 2.0 版本号与包名：与上游发布版逐位一致
 
 - **包名**：`io.github.ccch1mneyyy.dsh_app`，与上游 `namespace`/`applicationId` 相同（上游 `build.gradle.kts`），
