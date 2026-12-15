@@ -2,51 +2,81 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
-/// 分屏窄条不是"小屏"，而是把一个正常宽度的窗口推到屏幕外面去。
+/// 分屏窄条不是"小屏"，而是把一个正常大小的窗口推出屏幕。
 ///
-/// HyperOS 的 9:1 分屏里，占 1 的那一侧窗口只有七八十 dp 宽，但它在系统那边仍是"完整大小、
-/// 大部分超出屏幕"。按这个真实宽度排版，整页会在七八十 dp 里被挤着重排（侧栏变抽屉、标题换行、
-/// 按钮堆叠），而拖动分隔条时宽度连续变化，每跨 600 / 840 一个断点就又重排一次——1 和 9 之间
-/// 来回拖就是不停重排（2026-12-15）。
+/// HyperOS 的 9:1 分屏里，占 1 的那一侧只有几十 dp：竖屏是一条横带（宽不变、高约 100 dp），
+/// 横屏是一条竖带（高不变、宽约 80 dp）。系统那边应用仍是"完整大小、大部分在屏幕外"，但
+/// Flutter 拿到的是被压到几十 dp 的尺寸，`WindowClass` 于是判成 compact，侧栏变抽屉、详情变整页；
+/// 拖动分隔条时尺寸连续变化，每跨一次断点就再排一次（2026-12-15）。
 ///
-/// 这里给页面一个最小逻辑宽度：内容按它排版，超出的部分交给窗口裁掉，于是窄条里看到的是
-/// 「正常界面被裁掉右边」，布局本身不动。高于 [minHeight] 才介入——手机横放的矮窗口宽度变窄
-/// 本来就该重排，那不是这条护栏的事。
+/// 这里让页面沿用**进入窄条之前**的那套尺寸（[baseline]）：内容按原尺寸排版，被压扁的一侧交给
+/// 窗口裁掉，于是窄条里看到的是"正常界面的一部分"，布局本身不动。固定成 320×520 是不对的——
+/// 那会把 medium 硬拉成 compact，仍然重排。
 class NarrowPaneGuard extends StatelessWidget {
   const NarrowPaneGuard({super.key, required this.child});
 
   /// 页面能正常显示的最窄宽度（Material 3 compact 的下界）。
   static const double minWidth = 320;
 
-  /// 低于这个高度视为手机横放：宽度变窄应当重排，不干预。
-  static const double minHeight = 480;
+  /// 低于这个高度算"被压扁"：分屏 1/10 约 100 dp，手机横放约 412 dp。
+  static const double squashedHeight = 240;
+
+  /// 没有基线时（一开机就在分屏里）用的高度，取 [WindowClass.compactHeight] 之上。
+  static const double fallbackHeight = 520;
+
+  /// 最后一个"正常"的窗口尺寸。窄条里沿用它排版，界面才不跟着分屏比例重排。
+  static Size? baseline;
 
   final Widget child;
 
-  /// 这个尺寸算不算"被推出屏幕的窄条"。
-  static bool applies(Size size) => size.width < minWidth && size.height >= minHeight;
+  /// 这个尺寸需不需要护栏：任一维被压到不合理的小。
+  static bool applies(Size size) => size.width < minWidth || size.height < squashedHeight;
 
   @override
   Widget build(BuildContext context) {
     final media = MediaQuery.of(context);
     final size = media.size;
-    if (!applies(size)) return child;
-    final width = math.max(minWidth, size.width);
-    // The horizontal insets belong to the window that is now mostly off screen; keeping them
-    // would eat most of the narrowed column, so only the vertical ones survive.
+    if (!applies(size)) {
+      // 正常窗口：记住它，窄条里就用这套尺寸。
+      baseline = size;
+      return child;
+    }
+    final base = baseline;
+    final narrowX = size.width < minWidth;
+    final narrowY = size.height < squashedHeight;
+    final width = narrowX ? math.max(minWidth, base?.width ?? 0) : size.width;
+    final height = narrowY ? math.max(fallbackHeight, base?.height ?? 0) : size.height;
+    if (width == size.width && height == size.height) return child;
+    // The insets on a squashed axis belong to the part that is off screen; keeping them would eat
+    // most of what is left of the visible strip.
     final data = media.copyWith(
-      size: Size(width, size.height),
-      padding: media.padding.copyWith(left: 0, right: 0),
-      viewPadding: media.viewPadding.copyWith(left: 0, right: 0),
-      viewInsets: media.viewInsets.copyWith(left: 0, right: 0),
+      size: Size(width, height),
+      padding: media.padding.copyWith(
+        left: narrowX ? 0 : null,
+        right: narrowX ? 0 : null,
+        top: narrowY ? 0 : null,
+        bottom: narrowY ? 0 : null,
+      ),
+      viewPadding: media.viewPadding.copyWith(
+        left: narrowX ? 0 : null,
+        right: narrowX ? 0 : null,
+        top: narrowY ? 0 : null,
+        bottom: narrowY ? 0 : null,
+      ),
+      viewInsets: media.viewInsets.copyWith(
+        left: narrowX ? 0 : null,
+        right: narrowX ? 0 : null,
+        top: narrowY ? 0 : null,
+        bottom: narrowY ? 0 : null,
+      ),
     );
     return ClipRect(
       child: OverflowBox(
         alignment: Alignment.topLeft,
         minWidth: width,
         maxWidth: width,
-        minHeight: size.height,
-        maxHeight: size.height,
+        minHeight: height,
+        maxHeight: height,
         child: MediaQuery(data: data, child: child),
       ),
     );
