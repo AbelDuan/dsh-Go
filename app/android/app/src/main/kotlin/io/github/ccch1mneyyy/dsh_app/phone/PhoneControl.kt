@@ -1050,7 +1050,6 @@ class PhoneControl private constructor(private val app: Context) : PhoneEnv, Con
                     }
                     cleanupIo.execute { bg.finishInterrupt() }
                 }
-                }
             }
         }
         return try {
