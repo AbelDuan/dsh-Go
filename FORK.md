@@ -8,11 +8,9 @@
 | 分支 | 内容 | 当前（2026-12-15 核对） |
 | --- | --- | --- |
 | `main` | 上游镜像，只同步，不放任何本地修改 | `99185ce48`（= 上游 `main`）|
-| `custom` | 默认分支 = `main` + 本 fork 的修复 | `6f6eed7e9`（§1.1–§1.22 全部修复；基线 1.8.2）|
+| `custom` | 默认分支 = `main` + 本 fork 的修复 | `4a478b351`（§1.1–§1.22；已合并 v1.9.2）|
 
-**上游状态（2026-12-15 核对）**：上游 latest release 已到 **`v1.9.2`**，本仓库 `main` / `custom` 的基线仍是 `v1.8.2`。
-`GET /compare/main...custom` = **ahead 100 / behind 45** —— 那 45 个提交就是下一次同步要合的量，按 §2.1 走。
-合完把 §2.0 的 `tooling/upstream-version.txt` 换成 1.9.2 的 versionCode，再跑 `bash FORK-CHECK.sh`。
+**上游状态（2026-12-15 核对）**：已合并上游 **v1.9.2**（`main` `99185ce48`，45 提交 / 300 文件；合并提交 `51ce08b5e`），`compare/main...custom` = ahead 105 / behind 0。版本号按上游 `1.9.2+12140330` 固定。
 
 > **硬规则（用户 2026-11-26）**：**动任何代码之前先查上游**。先
 > `GET /repos/AbelDuan/dsh-Go/compare/<upstream-main>...<custom>` 看 `behind_by`，
@@ -25,8 +23,8 @@
 > release，**相同就什么都不做**（连 sync 都不用跑）；出现新版本号才按 §2.1 合并出包。
 > 理由：一次几百个提交的合并要花 40 分钟以上，且上游随时还会再推，追 `main` 没有终点。
 
-**本机装机**：`versionCode 12110132` / `versionName 1.8.2`（2026-12-15 11:00 覆盖安装，含 §1.20–§1.22），
-证书 `CN=dsh-go`（SHA-256 `acd9272d…d49908`），APK 归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/12104400/`。
+**本机装机**：`versionCode 12140330` / `versionName 1.9.2`（2026-12-15，含 1.1–1.22 全部修复合并到 1.9.2），
+归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/12140330-192/`。
 `/sdcard/Download/DSH-Go/builds/dsh-Go/12130122/`。
 
 ---
@@ -704,6 +702,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 | 2026-11-25 | `d73c679c3`（175 提交 / 165 文件） | 合并：`OverlayPolicy.kt`、`PetOverlay.kt`、`PhoneA11yService.kt` 三方合并**无冲突**（本 fork 对这三个文件的改动与上游不在同一处）；`EdgeSnap.kt`、`PetView.kt`、`EdgeBeam*`、`composer_strip.dart` 上游未动，直接用 `custom` 版本。合并后新增 §1.8 键盘避让与 §1.9 锁屏不显示 |
 | 2026-11-24 | `db9452d9` | fork 建立，`custom` = 上游 + 修复提交（`ba37627` 起） |
 | 2026-11-24 | `5ac52c368`（75+1 提交，146 个文件） | 合并提交 `a7a3593b8`；冲突 3 处，全在 `pet/PetOverlay.kt`（`onDragEnd` / `onDragCancel` / `askFresh`）：按上游新增的 `dockedRest()` 与 companion float 分支保留双方改动；`EdgeSnap.kt`、`EdgeSnapTest.kt` 三方合并无冲突 |
+| 2026-12-15 | 1.9.2（45 提交 / 300 文件） | 合并 `51ce08b5e`（23 个双方都改过的文件逐个三方合并：PhoneControl 熄屏段重放、PetOverlay 把 marginX=0 / clearOfIme / centerX 重放到上游 edgeRest+tucked 结构、tests 与 PhoneTaskJournal 取上游（上游自己实现了旧进程记录不再阻断）、chat_dock 同时保留 TimelineDockSlot 与 TasksDockSlot）。后续修 `ff57a98a5`（FORK-CHECK 预期：marginX 4、删 autoAcked；upstream-version 12140330）、`fb11af7c9`（rtbuild.py / proot-dns.mjs 取上游再重放 1500）、`4a478b351`（PhoneControl 多一个 `}`）。构建 `49462385028` 成功，APK 281 MB |
 
 ## 7. 本机补丁备份
 
