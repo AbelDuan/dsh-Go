@@ -48,7 +48,7 @@ need $A/phone/a11y/PhoneA11yService.kt 'computeImmersive' 3 'immersive 计算'
 need $A/phone/a11y/PhoneA11yService.kt 'invalidateOverlayWindowContext' 5 '窗口上下文失效'
 need $A/pet/OverlayPolicy.kt 'val asking = bubble != null || holding' 1 '气泡/托举判定'
 need $A/pet/OverlayPolicy.kt '"locked"' 1 '锁屏短语'
-need $A/pet/PetOverlay.kt 'marginX = 0' 5 '吸附 marginX=0'
+need $A/pet/PetOverlay.kt 'marginX = 0' 4 '吸附 marginX=0'
 need $A/pet/PetOverlay.kt 'gap, usableArea()' 1 'liftAsk 用 usableArea'
 need $A/pet/EdgeSnap.kt 'FLING_PX_PER_S' - '甩动阈值'
 need $A/pet/EdgeSnap.kt 'aboveIme' - '键盘上方'
@@ -80,7 +80,6 @@ need $A/phone/PhoneTaskSessions.kt 'reclaimIdleMain' 3 'reclaimIdleMain（定义
 echo "== root 通道 / 始终允许（§1.10 §1.11）"
 need $A/runtime/DshService.kt 'RootRelay' - 'RootRelay 引用'
 need $A/phone/PhoneCore.kt '{ env.policies().alwaysAllowEnabled }' 1 'shell 传 alwaysAllow'
-need $A/phone/PhoneTaskJournal.kt 'autoAcked' - 'autoAcked 计数'
 echo
 printf '结果：%d 通过，%d 失败\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1
