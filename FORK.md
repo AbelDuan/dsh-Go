@@ -481,16 +481,20 @@ git push origin custom
 
 ### 1.22 分屏 9:1 时 dsh 在「1」里不停重排（2026-12-15）
 
-- **现象**：小米分屏把 dsh 放到占 1 的那一侧，页面整页重排（侧栏→抽屉、标题换行、按钮堆叠）；
-  在 1 与 9 之间拖分隔条时不停重排。
-- **根因**：HyperOS 的「1」不是一个小窗口，而是把应用按完整大小推出屏幕；但 Flutter 拿到的
-  `MediaQuery.size.width` 只有七八十 dp。`WindowClass.of` 按 Material 3 断点（600 / 840）判成 `compact`，
-  全仓 171 处 `MediaQuery.sizeOf` / `LayoutBuilder` 跟着重算；拖动时宽度连续变化，每跨一次断点就再排一次。
-- **修法**：`app/lib/ui/shell/narrow_pane_guard.dart` 的 `NarrowPaneGuard`，在 `app.dart` 的
-  `MaterialApp.builder` 里包住页面：宽 < 320 且高 ≥ 480 时，把逻辑宽度固定为 320 并用 `ClipRect` +
-  `OverflowBox` 裁掉超出部分（同时清掉左右 `padding/viewPadding/viewInsets`，否则会吃掉窄列）。
-  内容按正常布局绘制、右边在屏外，不再重排。手机横放（矮）仍按真实宽度重排。
-- **验证**：装机后进入分屏，在 1↔9 之间拖动，观察 `MediaQuery` 是否保持 320。
+- **现象**：小米分屏把 dsh 放到占 1 的那一侧，整页重排（侧栏→抽屉、详情变整页）；在 1 与 9 之间拖
+  分隔条时不停重排。
+- **根因**：HyperOS 的「1」是"应用按完整大小推出屏幕"，但 Flutter 拿到的 `MediaQuery.size` 只有几十 dp
+  （竖屏上下分屏是 764×108，横屏左右分屏是 76×1080）。`WindowClass.of` 按 600 / 840 断点判成 compact，
+  全仓 171 处 `MediaQuery.sizeOf` / `LayoutBuilder` 跟着重算；拖动时宽度连续变化，每跨一次断点再排一次。
+- **修法（两版才走对）**：`app/lib/ui/shell/narrow_pane_guard.dart` 的 `NarrowPaneGuard`，在 `app.dart` 的
+  `MaterialApp.builder` 里包住页面。
+  - 第一版把窄轴固定成 320×520 —— **错**：320 宽仍是 compact（<600），照样重排；而且只处理了"宽度变窄"，
+    竖屏上下分屏是"高度变矮"，条件直接跳过（装机 12150950 实测无效）。
+  - 现在：记住**进入窄条前的正常尺寸**（`baseline`，静态字段），窄条里按它排版，`ClipRect` + `OverflowBox`
+    裁掉超出部分，并把被压扁那一侧的 `padding / viewPadding / viewInsets` 清零。判定条件是
+    `width < 320 || height < 240`（手机横放约 412 dp 高，不触发）。
+- **验证（`wm size 300x1672` 模拟窄条，装机 12104400）**：dsh 保留横屏 expanded 布局，只显示顶部一条
+  （菜单键 / 标题 / 模型 / 语音 / 新对话 / 详情按钮均在原位），没有切到 compact。恢复 `wm size reset` 后正常。
 
 ### 2.0 版本号与包名：与上游发布版逐位一致
 
