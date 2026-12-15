@@ -5,14 +5,14 @@
 本仓库只做一件事：**在上游之上叠一组本机（Xiaomi 折叠屏 2608BPX34C / Android 17 / HyperOS 4）的修复**，
 并且让上游更新时可以合并，而不是重新打补丁。
 
-| 分支 | 内容 | 当前（2026-12-12 00:21 核对） |
+| 分支 | 内容 | 当前（2026-12-15 核对） |
 | --- | --- | --- |
-| `main` | 上游镜像，只同步，不放任何本地修改 | `902cbc11d`（= 上游，1.8.2） |
-| `custom` | 默认分支 = `main` + 本 fork 的修复 | `580894ce8`（含 1.1–1.16 全部修复，已合并 1.8.2） |
+| `main` | 上游镜像，只同步，不放任何本地修改 | `99185ce48`（= 上游 `main`）|
+| `custom` | 默认分支 = `main` + 本 fork 的修复 | `6f6eed7e9`（§1.1–§1.22 全部修复；基线 1.8.2）|
 
-**上游状态**：2026-12-08 10:48 把上游 `c45a8456e`（**493 个提交**，1.6.x → 1.7.0：伙伴小屋、鲸屿重做、
-phone 层重构等）合进 `custom`（合并提交 `77dad43c3`，随后两个修复提交 `585e823e6` / `1f40628b4`；
-`behind_by` 0）。当前装机版 = 上游 latest release `v1.7.0`，按新规则不再追未发布的提交。**冲突 6 处，全在 phone 层**；另外两类文件**不能文本合并**，见 §2 第 12–13 条。
+**上游状态（2026-12-15 核对）**：上游 latest release 已到 **`v1.9.2`**，本仓库 `main` / `custom` 的基线仍是 `v1.8.2`。
+`GET /compare/main...custom` = **ahead 100 / behind 45** —— 那 45 个提交就是下一次同步要合的量，按 §2.1 走。
+合完把 §2.0 的 `tooling/upstream-version.txt` 换成 1.9.2 的 versionCode，再跑 `bash FORK-CHECK.sh`。
 
 > **硬规则（用户 2026-11-26）**：**动任何代码之前先查上游**。先
 > `GET /repos/AbelDuan/dsh-Go/compare/<upstream-main>...<custom>` 看 `behind_by`，
@@ -20,45 +20,45 @@ phone 层重构等）合进 `custom`（合并提交 `77dad43c3`，随后两个�
 > 不要在落后的基线上继续改——那样每次合并都要把同一处冲突解第二遍。
 
 > **只在有正式发布版时才同步（用户 2026-12-08）**：判断口径是上游 **Release**——`GET /repos/ccch1mneyyy/dsh-Go/releases/latest`
-> 的 tag 与 `app/pubspec.yaml` 的 `version:` 的**主次版本**（`1.7.0`）。上游是滚动开发，`v1.7.0-run.1/2/3` 这类
+> 的 tag 与 `app/pubspec.yaml` 的 `version:` 的**主次版本**（`1.7.0`）。上游是滚动开发，`v1.9.2-run.1/2/3` 这类
 > **预发布不算发布**，两个 release 之间的普通提交**不追**。做法：先比 `dsh_app` 装着的 `versionName` 与上游 latest
 > release，**相同就什么都不做**（连 sync 都不用跑）；出现新版本号才按 §2.1 合并出包。
-> 理由：493 个提交一轮的合并要花 40 分钟以上，且上游随时还会再推，追 `main` 没有终点。
+> 理由：一次几百个提交的合并要花 40 分钟以上，且上游随时还会再推，追 `main` 没有终点。
 
-**本机装机**：`versionCode 12130122` / `versionName 1.8.2`（2026-12-13 01:59 覆盖安装，含 §1.17 TextureView 修复），
-证书 `CN=dsh-go`（SHA-256 `acd9272d…d49908`），APK 归档
+**本机装机**：`versionCode 12110132` / `versionName 1.8.2`（2026-12-15 11:00 覆盖安装，含 §1.20–§1.22），
+证书 `CN=dsh-go`（SHA-256 `acd9272d…d49908`），APK 归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/12104400/`。
 `/sdcard/Download/DSH-Go/builds/dsh-Go/12130122/`。
 
 ---
 
-## 0. 速查：16 条修复一张表
+## 0. 速查：22 条修复一张表
 
-后续合并/改代码时先看这张表，细节再翻 §1 对应小节。**「不变量」是合并时绝不能丢的东西。**
-
-| # | 主题 | 关键文件 | 不变量 / 当前值 | 装机 |
-| --- | --- | --- | --- | --- |
-| 1.1 | 状态条灰闪 | `app/lib/ui/plugins/native/composer_strip.dart` | 文件里 `AnimatedSwitcher(` **恰好 1 处**（外层那层已删） | 11241431+ |
-| 1.2 | 光效四角 + 折痕 | `phone/a11y/EdgeBeamModel.kt`、`EdgeBeam.kt` | `cornersPx` 返回 `FloatArray(4)`；角度场周长 `perimeter·atan(x,−y)/2π`；判边用 `h.x−ax < h.y−ay`；AGSL `uniform float4 radii` | 11241431+ |
-| 1.3 | 换屏跑屏 | `pet/PetOverlay.kt`、`phone/a11y/PhoneA11yService.kt` | `onConfigurationChanged` 清 `appWindowContext` / `invalidateOverlayWindowContext()` | 11241539+ |
-| 1.4 | 宠物吸附 | `pet/PetOverlay.kt`、`EdgeSnap.kt`、`PetView.kt` | `safeArea()` 只取 `systemBars()`；停靠 `marginX=0`；按**画面**中心分左右（`sideFor(centerX,…)`）；`FLING_PX_PER_S=700f` | 11241539+ |
-| 1.5 | 文档与 CI | `.github/workflows/build-fixed-apk.yml`、`sync-upstream.yml` | 见 §3（fork 的 Actions 已禁用，实际用 `dsh-go-ci`） | — |
-| 1.6 | 高 RTT 连不上模型 | `runtime/direct/proot-dns.mjs`、`runtime/lib/rtbuild.py` | `net.setDefaultAutoSelectFamilyAttemptTimeout(**1500**)` 与 `NODE_OPTIONS --network-family-autoselection-attempt-timeout=**1500**`，两处必须一致 | 11242035+ |
-| 1.7 | 直角屏缺块/折痕 | `EdgeBeamModel.kt`、`EdgeBeam.kt` | `SQUARE_BELOW_DP=**14f**` 归零（现光带宽 8.4，阈值**故意不缩**）；AGSL `r<0.5` 走 `min(dx,dy)−0.7w·ln(1+e^{−|dx−dy|/0.7w})` | 11242035+ |
-| 1.8 | 键盘挡住宠物 | `pet/EdgeSnap.kt`、`PetOverlay.kt`、`PhoneA11yService.kt` | `SafeArea.aboveKeyboard()` + `EdgeSnap.aboveIme()`；`refreshIme()` 单一来源；`TYPE_WINDOWS_CHANGED` 调 `onObstaclesChanged()` | 合并 d73c679c3 后 |
-| 1.9 | 锁屏仍显示宠物 | `pet/OverlayPolicy.kt`、`PetOverlay.kt` | `locked → hidden("locked")` 排在 `!interactive` **之前**；`interactive()` 只判屏幕、`locked()` 判钥匙锁，两者分开 | 合并 d73c679c3 后 |
-| 1.10 | 手机壳层三项 | `phone/shell/PhoneTaskJournal.kt`、`ShellRootBackend.kt`、`PhoneAndroidShell` | 遗留中断自动 `acknowledgeInterrupted()`；`BACKENDS` 含 `root`；`ShellProtocol.validUid` 认 `uid==0`；`autoApprove` 接「始终允许」 | 11260045 |
-| 1.11 | root 中继内置 | `assets/rootrelay/dsr`、`phone/shell/RootRelay.kt`、`DshService.kt` | `DshService.onStartCommand` 调 `RootRelay.ensure(this)`；铺 `/data/local/tmp/dsh-root/`、起 `127.0.0.1:37121`、token 写回 guest | 11260045 |
-| 1.12 | 固定签名 | `tooling/keys/dsh-go-release.keystore`(+`password.txt`,`README.md`) | alias `dshgo` / `CN=dsh-go` / SHA-256 `acd9272d…d49908`；`dsh-go-ci` 路径写 `$(pwd)/tooling/keys/...`（job 级 cwd 是 `dsh-Go`） | 11251605+ |
-| 1.13 | 全屏让位 | `PhoneA11yService.kt`、`pet/ImmersiveWatch.kt`、`PetOverlay.kt`、`OverlayPolicy.kt` | 三判据（整屏=某显示器 realMetrics / 无顶部状态栏窗口 / 无 IME）+ **350 ms 去抖**；`rule()` 里 `asking = bubble!=null \|\| holding`（**不含** `calling`），`hidden("immersive")` 放在 `phoneTask` 前 | 11261701 |
-| 1.14 | 光晕变细变淡 | `phone/a11y/EdgeBeamModel.kt`、`EdgeBeamModelTest.kt` | `WIDTH_DP 8.4f`、`LINE_DP 1.8f`、`CORE_DP 1.5f`、`BLOOM_DP 15.6f`、`DARK.rim 0.63f`、`DARK.bloom 0.42f`；测试断言同步 8.4f | 11261748 |
-| 1.15 | 输入框上方「任务条」 | `ui/chat/dock/tasks_bar.dart`（新）、`chat_dock.dart`、`chat_screen.dart` | `DockTasks.of` 三类（waiting/running/finished）按 kind 再按 `updatedAt` 排；排除当前会话；空时 0 高；`TasksDockSlot` 在 `ChatDock` 列与聊天页 `DockStack` cards 两处都要有 | 装机见 §1.15 |
-| 1.16 | 中断算未完成 + 只列有活 + 顺序跟抽屉 | `state/interrupted_turns_state.dart`（新）、`tasks_bar.dart`、`chat_dock.dart` | `outcomeFromEvents` 判 `interrupted`；中断归 `running` 但带 `stopped`；当前对话有活就在原位、没活则追加到末尾且切走即消失；不按类型排序；当前行灰底 + 「当前」 | 见 §1.16 |
-
----
+| # | 症状 | 一句话修法 | 关键文件 · 判定串 |
+|---|---|---|---|
+| 1.1 | 输入框上方状态条灰闪 | 去掉外层 `AnimatedSwitcher` 交叉淡入淡出 | `composer_strip.dart` · `AnimatedSwitcher(` ×1 |
+| 1.2 | 光晕四角在折痕屏上多一块 | 宽度/方角/暗边 8.4 / 14 / 0.63 | `EdgeBeamModel.kt` |
+| 1.3 | 折叠换屏后宠物跑到关掉的屏 | immersive 按当前窗口重算 | `PhoneA11yService.kt` · `computeImmersive` ×3 |
+| 1.4 | 宠物吸附不到物理边缘、甩不动 | `marginX = 0` + `FLING_PX_PER_S` | `PetOverlay.kt` / `EdgeSnap.kt` |
+| 1.5 | 文档与 CI | FORK.md 单点维护，构建只走 dsh-go-ci | `FORK.md` |
+| 1.6 | 高 RTT 下连模型一直重试 | DNS 自动选族超时压到 1500 | `proot-dns.mjs` / `rtbuild.py` |
+| 1.7 | 直角屏光晕两个角缺 45° | 圆角判定 `r < 0.5` + `uniform float4 radii` | `EdgeBeam.kt` |
+| 1.8 | 输入法弹出后宠物被挡 | `liftAsk` 按 `usableArea()` 让位 | `PetOverlay.kt` |
+| 1.9 | 锁屏界面还显示宠物 | 气泡/托举判定 + locked 短语 | `OverlayPolicy.kt` |
+| 1.10 | 手机壳层：中断阻断、shell 逐条确认 | `RootRelay` + `alwaysAllowEnabled` | `DshService.kt` / `PhoneCore.kt` |
+| 1.11 | root 要靠开机模块 | 中继内置进 App | 同上 |
+| 1.12 | 每次出包签名不同装不上 | 固定 keystore | `tooling/keys/dsh-go-release.keystore` |
+| 1.13 | 宠物挡全屏内容 | 全屏时让位、有结果才回来 | `PetOverlay.kt` · `gap, usableArea()` |
+| 1.14 | 光晕太粗太亮 | `WIDTH_DP = 8.4f` 那一组 | `EdgeBeamModel.kt` |
+| 1.15 | 看不到别的对话在跑/等你 | 输入框上方任务条 | `tasks_bar.dart` · `DockTaskKind` |
+| 1.16 | 任务条把停掉的对话也算进去、顺序乱 | `hasWork` + 顺序跟抽屉走 | `tasks_bar.dart` · `hasWork` |
+| 1.17 | 跑任务时偶发整屏白 | `RenderMode=texture` + 刷新率认 TextureView | `AndroidManifest.xml` / `MainActivity.kt` |
+| 1.18 | 锁屏后连唤醒都做不到 | `wakesWhileLocked` 白名单 | `PhoneAndroidShell.kt` |
+| 1.19 | 熄屏把整轮结束掉 | 两处熄屏 receiver 不再 `stopAll` | `PhoneControl.kt` / `PhoneA11yService.kt` |
+| 1.20 | 「另一个对话使用」等 30 秒也放不出来 | 空闲持有者回收 `reclaimIdleMain` | `PhoneTaskSessions.kt` |
+| 1.21 | 锁屏仍拒唤醒、多个后台与空白卡片 | `prepareCall` 也放行；`singleTask` 单任务 | `PhoneCore.kt` / `AndroidManifest.xml` |
+| 1.22 | 分屏 9:1 时不停重排 | 沿用进窄条前的尺寸并裁切 | `narrow_pane_guard.dart` / `app.dart` |
 
 ## 1. 改动清单
-
-每个条目：**症状 → 根因 → 改了什么（在哪） → 合并时注意什么 → 怎么验证**。
 
 ### 1.1 输入框上方状态条灰闪
 
@@ -372,6 +372,94 @@ phone 层重构等）合进 `custom`（合并提交 `77dad43c3`，随后两个�
 
 ---
 
+### 1.17 运行任务时偶发整屏白（#EBF1FE），关掉窗口才恢复
+
+- **现象**：跑任务期间偶尔整屏淡蓝白，状态栏还在；把 dsh 的窗口移走/切走后恢复。
+- **根因（2026-12-12 logcat 实证）**：Flutter 默认用 `FlutterSurfaceView`。`onPause` 时它把 buffer 交回合成器
+  （`wm_on_paused_called` → `visibilityChanged false` → `surfaceDestroyed`），返回时再 `surfaceCreated`（这次隔了 10 秒）。
+  这期间「最近任务」里的 dsh 卡片只剩窗口自己的底色 —— `NormalTheme` 的 `launch_background_top` = **#EBF1FE**，
+  与截图完全一致 —— 看起来就是白屏。
+- **修法**：`AndroidManifest.xml` 给 `.MainActivity` 加
+  `<meta-data android:name="io.flutter.embedding.android.RenderMode" android:value="texture" />`。
+  Flutter 的 `FlutterActivityAndFragmentDelegate.onCreateView` 按 `host.getRenderMode()` 选视图，`texture` 就走
+  `FlutterTextureView`；它把内容留在本窗口图层里，快照就有最后那一帧。
+- **踩过的坑**：这个 Flutter 版本 `FlutterActivity` **没有**可覆写的 `createFlutterView()` / `shouldCreateFlutterSurfaceView()`
+  （编译期 `overrides nothing`，两次构建都挂在这），只有上面这个 meta-data 开关。
+- **连带改动**：`MainActivity.applyRefreshRate()` 原来找 `SurfaceView` 投票，改成找 `TextureView`，用
+  `Surface(textureView.surfaceTexture).setFrameRate(...)`（用完即 release，不影响纹理）。
+- **验证（2026-12-13 01:59 装机 `12130122`）**：home → 最近任务，DSH Go 卡片显示完整对话界面（修前是整片 #EBF1FE）。
+- **顺带摸清 `android_shell` 的两条硬限制**：`MAX_COMMAND_BYTES = 2048`、`MAX_TIMEOUT_MS = 60000` —— 传超过 60 秒的
+  `timeout_ms` 会直接回 `invalidArguments`（看起来像命令被拦，其实是参数超限）。装 APK 要拆两步：`cat src > /data/local/tmp/x.apk`
+  再 `pm install -r -d /data/local/tmp/x.apk`，每步都在 60 秒内。`cp`/`dd` 大文件同样受这条限制，别误判成白名单。
+
+### 1.18 锁屏后连唤醒都做不到（root 有余，闸门不让）
+
+- **现象**：屏幕一熄/一锁，`android_shell` 一律回 `errorCode: locked`，连 `input keyevent 224`（唤醒）都发不出去；
+  记忆里写的「自己亮屏解锁」从来没真正生效过。
+- **根因（不是权限）**：root 是好的（`uid=0 … u:r:ksu:s0`）。拦在 `PhoneAndroidShell.run` 的第一行——
+  `if (locked()) return failure("locked")`，而 `isLocked() = km.isKeyguardLocked || !power.isInteractive`。
+  **闸门把开闸的手也挡住了**，形成死锁：要唤醒得先解锁，要解锁得先能发命令。
+- **修法（2026-12-13，`9a15983c8`）**：加 `wakesWhileLocked(command)`，只放行完整匹配的这几类：
+  `input keyevent 224|82|26`、`wm dismiss-keyguard`、`input swipe x1 y1 x2 y2 [ms]`、`input tap x y`、
+  `input text <1–64 位 [0-9A-Za-z#*]>`。整条匹配，带 `;`、管道、重定向或多一个词都不通过；其余命令照旧等解锁。
+  `live()` 用同一个判断，否则命令会在启动后被立刻 stop。
+- **注意**：`mcp__phone__screen` / `tap` 这类 UI 工具另有自己的锁屏闸门，解锁后自然恢复；`android_shell` 是解锁的入口。
+
+### 1.19 熄屏后本轮直接结束，同一轮里发不出唤醒
+
+- **现象**：连续两次「熄屏 → 想唤醒」都失败，报「你停止了本轮手机操作…下一轮会恢复」（或 ENV 版
+  「手机操控被系统中断（熄屏或无障碍断开）」）。§1.18 的白名单因此从来没被真正用上。
+- **根因**：`PhoneControl` 收到 `ACTION_SCREEN_OFF` 就 `sessions.stopAll("熄屏", SCREEN_OFF)`，
+  把**所有 task 的本轮**结束掉；`PhoneAndroidShell.run` 的 `!tasks.isCurrent(owner)` 于是对同一轮后续命令返回 stopped。
+  一轮 = 一次 assistant 回合里的全部工具调用，所以熄屏之后这一轮再也不可能发出唤醒（§1.18 的门已经让开，这道门又关上）。
+- **修法（2026-12-13）**：熄屏不再 `stopAll`，只保留 `requestInterrupt`/`finishInterrupt` 这一对（打断后台工作）
+  与 `stopSelfChecks()`。安全性由 `locked()` 保证：熄屏后除 §1.18 白名单（唤醒/解锁）外一切照旧判 locked；
+  已经在跑的工具由 `live()` 的 `!locked()` 立刻停。
+- **收益**：熄屏 → `input keyevent 224` → 上滑 → 输码，**同一轮**能完成，不必等用户回一句话。
+
+### 1.20 「另一个对话使用」是残留租约，不是识别到别人在操作
+
+- **现象**：`android_shell` 反复回「屏幕或应用资源正被另一个对话使用，已等待 30 秒」，连 `id` 都发不出去；
+  屏幕上那个会话其实早就「已停止」（2026-12-13，卡了半个多小时）。
+- **机制**：主屏是全局租约（`mainHolder`），`acquire()` 等待 30 秒后放弃。持有者按 `settle()` 释放，
+  而 `settle` 在 `cleanupFailed` 为真时**永远 return**（要等清理重试成功）→ 一个清理失败的会话就把主屏永久占住。
+  这不是「检测到有人操作」，App 没有那种机制；停手只有 USER / SCREEN_OFF / ENVIRONMENT 三种来源。
+- **修法（`8adf0d4be`）**：`reclaimIdleMain(task)` —— 持有者快照已不 active、且没有 pending/running/closing/cancelling
+  时，直接放掉 `mainHolder`（它自己的清理继续重试，只让出租约）。两处 blocker 判定前都调用。
+- **排查要点**：遇到这条提示先看任务条/抽屉里还有哪个会话「正在运行」；那是持有者。真在跑就别抢，是排队；已停止就是这条 bug。
+
+### 1.21 锁屏唤醒的最后一道门，以及多后台 / 空白卡片（2026-12-13）
+
+- **第四道门（真正挡住唤醒的那道）**：`PhoneCore.prepareCall` 里
+  `PhoneToolCatalog.ANDROID_SHELL -> { if (env.isLocked()) return failure("locked") }`。
+  它在 `PhoneAndroidShell.run` **之前**执行，所以 §1.18 的白名单从来没轮到过 —— 改完 §1.18 / §1.19 / 无障碍那份
+  receiver 之后 `input keyevent 224` 依旧回 `locked`，原因就在这。修法：同一套判断
+  `if (env.isLocked() && !PhoneAndroidShell.wakesWhileLocked(shell.command))`。
+- **多后台 + 空白卡片**：`MainActivity` 原为 `launchMode="singleTop"` + `taskAffinity=""`（空 affinity → 每个桌面
+  alias 各自一个任务）。全进程共用一个 `FlutterEngine`（`provideFlutterEngine` + cache），而只有当前 attach 的
+  FlutterView 会画，其余任务在最近任务里就是一张纯白卡片。修法：`singleTask` + 默认 affinity（= 应用 id）。
+- **实测（装机 `12110132-g4`，15:57）**：`input keyevent 26` → `input keyevent 224`（此前恒 `locked`）→
+  `input swipe` → `input text 080808` → `input keyevent 66` → `isKeyguardShowing=false`；
+  最近任务里只剩一张 DSH Go 卡，内容完整（不再是白卡）。
+- **附带事实**：`am task remove` 在 API 37 已不存在，清残留任务只能靠系统或手动划掉。
+
+### 1.22 分屏 9:1 时 dsh 在「1」里不停重排（2026-12-15）
+
+- **现象**：小米分屏把 dsh 放到占 1 的那一侧，整页重排（侧栏→抽屉、详情变整页）；在 1 与 9 之间拖
+  分隔条时不停重排。
+- **根因**：HyperOS 的「1」是"应用按完整大小推出屏幕"，但 Flutter 拿到的 `MediaQuery.size` 只有几十 dp
+  （竖屏上下分屏是 764×108，横屏左右分屏是 76×1080）。`WindowClass.of` 按 600 / 840 断点判成 compact，
+  全仓 171 处 `MediaQuery.sizeOf` / `LayoutBuilder` 跟着重算；拖动时宽度连续变化，每跨一次断点再排一次。
+- **修法（两版才走对）**：`app/lib/ui/shell/narrow_pane_guard.dart` 的 `NarrowPaneGuard`，在 `app.dart` 的
+  `MaterialApp.builder` 里包住页面。
+  - 第一版把窄轴固定成 320×520 —— **错**：320 宽仍是 compact（<600），照样重排；而且只处理了"宽度变窄"，
+    竖屏上下分屏是"高度变矮"，条件直接跳过（装机 12150950 实测无效）。
+  - 现在：记住**进入窄条前的正常尺寸**（`baseline`，静态字段），窄条里按它排版，`ClipRect` + `OverflowBox`
+    裁掉超出部分，并把被压扁那一侧的 `padding / viewPadding / viewInsets` 清零。判定条件是
+    `width < 320 || height < 240`（手机横放约 412 dp 高，不触发）。
+- **验证（`wm size 300x1672` 模拟窄条，装机 12104400）**：dsh 保留横屏 expanded 布局，只显示顶部一条
+  （菜单键 / 标题 / 模型 / 语音 / 新对话 / 详情按钮均在原位），没有切到 compact。恢复 `wm size reset` 后正常。
+
 ## 2. 上游更新后怎么合
 
 1. **不需要再点 Sync fork**：`AbelDuan/dsh-go-ci` 里的 **Sync upstream into custom** 会自己跑
@@ -451,50 +539,19 @@ git push origin custom
     （先加 `WeakReference` 缓存、再加 `cachedMaxMode`），冲突时取上游那份、只把「找 SurfaceView」换成「找 TextureView」。
 15. **`phone/PhoneAndroidShell.kt`（§1.18）**：和 `PhoneCore.kt` 一样是每轮热文件。冲突时取上游，重放两处：
     `WAKING` 白名单 + `wakesWhileLocked()`，以及 `run()` 里的 `val waking = …` / `if (locked() && !waking)` / `live()` 共用判断。
-16. **合并后一律跑 `bash FORK-CHECK.sh`**（30 项，§1.1–§1.18 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修。
-
-### 1.20 「另一个对话使用」是残留租约，不是识别到别人在操作
-
-- **现象**：`android_shell` 反复回「屏幕或应用资源正被另一个对话使用，已等待 30 秒」，连 `id` 都发不出去；
-  屏幕上那个会话其实早就「已停止」（2026-12-13，卡了半个多小时）。
-- **机制**：主屏是全局租约（`mainHolder`），`acquire()` 等待 30 秒后放弃。持有者按 `settle()` 释放，
-  而 `settle` 在 `cleanupFailed` 为真时**永远 return**（要等清理重试成功）→ 一个清理失败的会话就把主屏永久占住。
-  这不是「检测到有人操作」，App 没有那种机制；停手只有 USER / SCREEN_OFF / ENVIRONMENT 三种来源。
-- **修法（`8adf0d4be`）**：`reclaimIdleMain(task)` —— 持有者快照已不 active、且没有 pending/running/closing/cancelling
-  时，直接放掉 `mainHolder`（它自己的清理继续重试，只让出租约）。两处 blocker 判定前都调用。
-- **排查要点**：遇到这条提示先看任务条/抽屉里还有哪个会话「正在运行」；那是持有者。真在跑就别抢，是排队；已停止就是这条 bug。
-
-### 1.21 锁屏唤醒的最后一道门，以及多后台 / 空白卡片（2026-12-13）
-
-- **第四道门（真正挡住唤醒的那道）**：`PhoneCore.prepareCall` 里
-  `PhoneToolCatalog.ANDROID_SHELL -> { if (env.isLocked()) return failure("locked") }`。
-  它在 `PhoneAndroidShell.run` **之前**执行，所以 §1.18 的白名单从来没轮到过 —— 改完 §1.18 / §1.19 / 无障碍那份
-  receiver 之后 `input keyevent 224` 依旧回 `locked`，原因就在这。修法：同一套判断
-  `if (env.isLocked() && !PhoneAndroidShell.wakesWhileLocked(shell.command))`。
-- **多后台 + 空白卡片**：`MainActivity` 原为 `launchMode="singleTop"` + `taskAffinity=""`（空 affinity → 每个桌面
-  alias 各自一个任务）。全进程共用一个 `FlutterEngine`（`provideFlutterEngine` + cache），而只有当前 attach 的
-  FlutterView 会画，其余任务在最近任务里就是一张纯白卡片。修法：`singleTask` + 默认 affinity（= 应用 id）。
-- **实测（装机 `12110132-g4`，15:57）**：`input keyevent 26` → `input keyevent 224`（此前恒 `locked`）→
-  `input swipe` → `input text 080808` → `input keyevent 66` → `isKeyguardShowing=false`；
-  最近任务里只剩一张 DSH Go 卡，内容完整（不再是白卡）。
-- **附带事实**：`am task remove` 在 API 37 已不存在，清残留任务只能靠系统或手动划掉。
-
-### 1.22 分屏 9:1 时 dsh 在「1」里不停重排（2026-12-15）
-
-- **现象**：小米分屏把 dsh 放到占 1 的那一侧，整页重排（侧栏→抽屉、详情变整页）；在 1 与 9 之间拖
-  分隔条时不停重排。
-- **根因**：HyperOS 的「1」是"应用按完整大小推出屏幕"，但 Flutter 拿到的 `MediaQuery.size` 只有几十 dp
-  （竖屏上下分屏是 764×108，横屏左右分屏是 76×1080）。`WindowClass.of` 按 600 / 840 断点判成 compact，
-  全仓 171 处 `MediaQuery.sizeOf` / `LayoutBuilder` 跟着重算；拖动时宽度连续变化，每跨一次断点再排一次。
-- **修法（两版才走对）**：`app/lib/ui/shell/narrow_pane_guard.dart` 的 `NarrowPaneGuard`，在 `app.dart` 的
-  `MaterialApp.builder` 里包住页面。
-  - 第一版把窄轴固定成 320×520 —— **错**：320 宽仍是 compact（<600），照样重排；而且只处理了"宽度变窄"，
-    竖屏上下分屏是"高度变矮"，条件直接跳过（装机 12150950 实测无效）。
-  - 现在：记住**进入窄条前的正常尺寸**（`baseline`，静态字段），窄条里按它排版，`ClipRect` + `OverflowBox`
-    裁掉超出部分，并把被压扁那一侧的 `padding / viewPadding / viewInsets` 清零。判定条件是
-    `width < 320 || height < 240`（手机横放约 412 dp 高，不触发）。
-- **验证（`wm size 300x1672` 模拟窄条，装机 12104400）**：dsh 保留横屏 expanded 布局，只显示顶部一条
-  （菜单键 / 标题 / 模型 / 语音 / 新对话 / 详情按钮均在原位），没有切到 compact。恢复 `wm size reset` 后正常。
+16. **`phone/PhoneA11yService.kt` 的熄屏 receiver（§1.19 §1.21）**：上游那份是
+    `if (intent.action == ACTION_SCREEN_OFF) stopAll("屏幕关闭了", SCREEN_OFF)`，必须改成只
+    `invalidateOverlayWindowContext()`；同一文件还要保住 `computeImmersive` / `invalidateOverlayWindowContext`
+    的既有调用（§1.3 / §1.7）。`PhoneControl.kt` 的熄屏那段同理（§1.19）。
+17. **`phone/PhoneCore.kt`（§1.21）**：上游每轮都重写这个文件。`ANDROID_SHELL` 分支里那两行
+    （`parse` 失败 + `env.isLocked()`）要改成「先 `parse` 拿到 shell，再 `isLocked() && !wakesWhileLocked(shell.command)`」，
+    否则锁屏唤醒又被最外层拒掉。冲突时取上游再重放这一处。
+18. **`phone/PhoneTaskSessions.kt`（§1.20）**：保住 `reclaimIdleMain()` 与两处 `acquire` 判定前的调用。
+19. **`app/lib/app.dart` + `app/lib/ui/shell/narrow_pane_guard.dart`（§1.22）**：`MaterialApp.builder` 里
+    `MirroredSideInsets(child: NarrowPaneGuard(child: child!))` 两处（ohos 分支与非 ohos 分支）；新文件
+    上游没有，建 tree 时要带。
+20. **合并后一律跑 `bash FORK-CHECK.sh`**（37 项，§1.1–§1.22 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修，
+    并且**把新增的判定串补进 `FORK-CHECK.sh`**——它和这份文档是同一套事实的两个面。
 
 ### 2.0 版本号与包名：与上游发布版逐位一致
 
@@ -532,7 +589,60 @@ git push origin custom
 
 ---
 
-## 3. 出 APK
+## 3. 逐文件改动索引（合并时按这张表重放）
+
+`FORK-CHECK.sh` 就是按这张表逐条比对的：`bash FORK-CHECK.sh` 读 `custom` 分支（加 `--local` 查工作树），
+全 PASS 才出包。`期望` 是该串在文件里应出现的次数；写 `0` 的，意思是上游那行必须已经被我们删掉。
+
+| 分组 | 文件 | 判定串 | 期望 | 说明 |
+|---|---|---|---|---|
+| 状态条 / 光晕（§1.6 §1.12 §1.13） | `app/lib/ui/plugins/native/composer_strip.dart` | `AnimatedSwitcher(` | 1 | composer_strip 只有一个 AnimatedSwitcher |
+| 状态条 / 光晕（§1.6 §1.12 §1.13） | `$A/phone/a11y/EdgeBeamModel.kt` | `WIDTH_DP = 8.4f` | 1 | beam 宽度 8.4 |
+| 状态条 / 光晕（§1.6 §1.12 §1.13） | `$A/phone/a11y/EdgeBeamModel.kt` | `SQUARE_BELOW_DP = 14f` | 1 | beam 方角 14 |
+| 状态条 / 光晕（§1.6 §1.12 §1.13） | `$A/phone/a11y/EdgeBeamModel.kt` | `rim = 0.63f` | 1 | beam 暗色 rim 0.63 |
+| 状态条 / 光晕（§1.6 §1.12 §1.13） | `$A/phone/a11y/EdgeBeam.kt` | `uniform float4 radii` | 1 | beam 四角半径 |
+| 状态条 / 光晕（§1.6 §1.12 §1.13） | `$A/phone/a11y/EdgeBeam.kt` | `r < 0.5` | 1 | beam 圆角判定 |
+| 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/phone/a11y/PhoneA11yService.kt` | `computeImmersive` | 3 | immersive 计算 |
+| 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/phone/a11y/PhoneA11yService.kt` | `invalidateOverlayWindowContext` | 5 | 窗口上下文失效 |
+| 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/OverlayPolicy.kt` | `val asking = bubble != null || holding` | 1 | 气泡/托举判定 |
+| 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/OverlayPolicy.kt` | `"locked"` | 1 | 锁屏短语 |
+| 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/PetOverlay.kt` | `marginX = 0` | 5 | 吸附 marginX=0 |
+| 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/PetOverlay.kt` | `gap, usableArea()` | 1 | liftAsk 用 usableArea |
+| 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/EdgeSnap.kt` | `FLING_PX_PER_S` | - | 甩动阈值 |
+| 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/EdgeSnap.kt` | `aboveIme` | - | 键盘上方 |
+| 高 RTT（§1.15） | `runtime/direct/proot-dns.mjs` | `setDefaultAutoSelectFamilyAttemptTimeout(1500)` | 1 | proot-dns 1500 |
+| 高 RTT（§1.15） | `runtime/lib/rtbuild.py` | `network-family-autoselection-attempt-timeout=1500` | 1 | rtbuild 1500 |
+| 任务条（§1.16） | `app/lib/ui/chat/dock/tasks_bar.dart` | `DockTaskKind` | - | DockTaskKind |
+| 任务条（§1.16） | `app/lib/ui/chat/dock/tasks_bar.dart` | `hasWork` | - | hasWork |
+| 任务条（§1.16） | `app/lib/ui/chat/dock/chat_dock.dart` | `TasksDockSlot` | - | TasksDockSlot 在位 |
+| 任务条（§1.16） | `app/lib/ui/chat/chat_screen.dart` | `TasksDockSlot(sessionId: sessionId)` | 1 | chat_screen 插槽 |
+| 任务条（§1.16） | `app/lib/l10n/gen/app_localizations.dart` | `dockTasksCurrent` | - | l10n dockTasks key |
+| 任务条（§1.16） | `app/lib/state/interrupted_turns_state.dart` | `outcomeFromEvents` | - | 中断读取 |
+| 白屏（§1.17） | `app/android/app/src/main/AndroidManifest.xml` | `io.flutter.embedding.android.RenderMode` | 1 | RenderMode=texture |
+| 白屏（§1.17） | `app/android/app/src/main/AndroidManifest.xml` | `android:value="texture"` | 1 | texture 值 |
+| 白屏（§1.17） | `$A/MainActivity.kt` | `flutterTextureView` | - | refreshRate 认 TextureView |
+| 锁屏唤醒（§1.18 §1.21） | `$A/phone/PhoneAndroidShell.kt` | `wakesWhileLocked` | 2 | wakesWhileLocked |
+| 锁屏唤醒（§1.18 §1.21） | `$A/phone/PhoneAndroidShell.kt` | `if (locked() && !waking)` | 1 | run 放行白名单 |
+| 锁屏唤醒（§1.18 §1.21） | `$A/phone/PhoneCore.kt` | `wakesWhileLocked` | 1 | prepareCall 放行唤醒 |
+| 锁屏唤醒（§1.18 §1.21） | `app/android/app/src/main/AndroidManifest.xml` | `android:launchMode="singleTask"` | 1 | 单任务 |
+| 锁屏唤醒（§1.18 §1.21） | `$A/phone/a11y/PhoneA11yService.kt` | `SCREEN_OFF) stopAll` | 0 | 无障碍服务不再 stopAll |
+| 锁屏唤醒（§1.18 §1.21） | `$A/phone/PhoneControl.kt` | `stopAll("熄屏"` | 0 | PhoneControl 不再 stopAll |
+| 锁屏唤醒（§1.18 §1.21） | `$A/phone/PhoneAndroidShell.kt` | `wakesWhileLocked` | 2 | wakesWhileLocked |
+| 锁屏唤醒（§1.18 §1.21） | `$A/phone/PhoneAndroidShell.kt` | `if (locked() && !waking)` | 1 | gate 放行白名单 |
+| 空闲持有者回收（§1.20） | `$A/phone/PhoneTaskSessions.kt` | `reclaimIdleMain` | 3 | reclaimIdleMain（定义+两处调用） |
+| root 通道 / 始终允许（§1.10 §1.11） | `$A/runtime/DshService.kt` | `RootRelay` | - | RootRelay 引用 |
+| root 通道 / 始终允许（§1.10 §1.11） | `$A/phone/PhoneCore.kt` | `{ env.policies().alwaysAllowEnabled }` | 1 | shell 传 alwaysAllow |
+| root 通道 / 始终允许（§1.10 §1.11） | `$A/phone/PhoneTaskJournal.kt` | `autoAcked` | - | autoAcked 计数 |
+
+**grep 覆盖不到、合并时同样要核对的**：
+
+- `tooling/keys/dsh-go-release.keystore`（alias `dshgo`，`CN=dsh-go`）—— 上游不会带，别让 CI 换新 key 出包；
+- `tooling/upstream-version.txt`（一行数字 = 基线 release 的 versionCode）—— 每次合并上游后更新；
+- `app/lib/ui/shell/narrow_pane_guard.dart` —— 上游没有这个文件，建 tree 时要带上；
+- `dsh-go-ci` 仓库 `build.yml` 的 `--build-number` 段 —— 它不在 fork 里，改的是 CI 仓库。
+
+
+## 4. 出 APK
 
 > **2026-11-25 起：本仓库（fork）的 Actions 被 GitHub 禁用**，`workflow_dispatch` 返回
 > `422 Actions has been disabled for this repository`，push 也不再产生任何 run。
@@ -569,7 +679,7 @@ rm -f /data/local/tmp/dshgo.apk
 
 ---
 
-## 4. 别用旧快照改文件
+## 5. 别用旧快照改文件
 
 本机 `/root/workspace/dsh-Go` 是 2026-11-23 的快照，**比上游旧**。
 2026-11-24 用这个快照整文件推送，静默回退了上游对 `PhoneA11yService.companionScreenSample` 的改动，
@@ -578,7 +688,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 改文件的正确做法：用 GitHub contents API 取 `custom` 上的**当前**文件 → 在上面改 → 整文件提交，
 提交后核对 commit 的 additions / deletions 是不是只包含自己的改动。
 
-## 5. 合并历史
+## 6. 合并历史
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
@@ -595,7 +705,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 | 2026-11-24 | `db9452d9` | fork 建立，`custom` = 上游 + 修复提交（`ba37627` 起） |
 | 2026-11-24 | `5ac52c368`（75+1 提交，146 个文件） | 合并提交 `a7a3593b8`；冲突 3 处，全在 `pet/PetOverlay.kt`（`onDragEnd` / `onDragCancel` / `askFresh`）：按上游新增的 `dockedRest()` 与 companion float 分支保留双方改动；`EdgeSnap.kt`、`EdgeSnapTest.kt` 三方合并无冲突 |
 
-## 6. 本机补丁备份
+## 7. 本机补丁备份
 
 `~/.dsh/patches/dsh-go/` 下留了补丁版和说明（`strip-no-crossfade.patch` 等），
 上游结构变化导致 merge 特别麻烦时可以直接 `git apply -3`。
@@ -617,48 +727,4 @@ cp app-arm64-release.apk /data/local/tmp/dshgo.apk && pm install -r -d /data/loc
 
 注意：`android_shell` 工具对带 APK 路径的 `pm install` 一律返回 `invalidArguments`，装机要走
 `~/.dsh/root-relay/rsh`。
-### 1.17 运行任务时偶发整屏白（#EBF1FE），关掉窗口才恢复
-
-- **现象**：跑任务期间偶尔整屏淡蓝白，状态栏还在；把 dsh 的窗口移走/切走后恢复。
-- **根因（2026-12-12 logcat 实证）**：Flutter 默认用 `FlutterSurfaceView`。`onPause` 时它把 buffer 交回合成器
-  （`wm_on_paused_called` → `visibilityChanged false` → `surfaceDestroyed`），返回时再 `surfaceCreated`（这次隔了 10 秒）。
-  这期间「最近任务」里的 dsh 卡片只剩窗口自己的底色 —— `NormalTheme` 的 `launch_background_top` = **#EBF1FE**，
-  与截图完全一致 —— 看起来就是白屏。
-- **修法**：`AndroidManifest.xml` 给 `.MainActivity` 加
-  `<meta-data android:name="io.flutter.embedding.android.RenderMode" android:value="texture" />`。
-  Flutter 的 `FlutterActivityAndFragmentDelegate.onCreateView` 按 `host.getRenderMode()` 选视图，`texture` 就走
-  `FlutterTextureView`；它把内容留在本窗口图层里，快照就有最后那一帧。
-- **踩过的坑**：这个 Flutter 版本 `FlutterActivity` **没有**可覆写的 `createFlutterView()` / `shouldCreateFlutterSurfaceView()`
-  （编译期 `overrides nothing`，两次构建都挂在这），只有上面这个 meta-data 开关。
-- **连带改动**：`MainActivity.applyRefreshRate()` 原来找 `SurfaceView` 投票，改成找 `TextureView`，用
-  `Surface(textureView.surfaceTexture).setFrameRate(...)`（用完即 release，不影响纹理）。
-- **验证（2026-12-13 01:59 装机 `12130122`）**：home → 最近任务，DSH Go 卡片显示完整对话界面（修前是整片 #EBF1FE）。
-- **顺带摸清 `android_shell` 的两条硬限制**：`MAX_COMMAND_BYTES = 2048`、`MAX_TIMEOUT_MS = 60000` —— 传超过 60 秒的
-  `timeout_ms` 会直接回 `invalidArguments`（看起来像命令被拦，其实是参数超限）。装 APK 要拆两步：`cat src > /data/local/tmp/x.apk`
-  再 `pm install -r -d /data/local/tmp/x.apk`，每步都在 60 秒内。`cp`/`dd` 大文件同样受这条限制，别误判成白名单。
-
-### 1.18 锁屏后连唤醒都做不到（root 有余，闸门不让）
-
-- **现象**：屏幕一熄/一锁，`android_shell` 一律回 `errorCode: locked`，连 `input keyevent 224`（唤醒）都发不出去；
-  记忆里写的「自己亮屏解锁」从来没真正生效过。
-- **根因（不是权限）**：root 是好的（`uid=0 … u:r:ksu:s0`）。拦在 `PhoneAndroidShell.run` 的第一行——
-  `if (locked()) return failure("locked")`，而 `isLocked() = km.isKeyguardLocked || !power.isInteractive`。
-  **闸门把开闸的手也挡住了**，形成死锁：要唤醒得先解锁，要解锁得先能发命令。
-- **修法（2026-12-13，`9a15983c8`）**：加 `wakesWhileLocked(command)`，只放行完整匹配的这几类：
-  `input keyevent 224|82|26`、`wm dismiss-keyguard`、`input swipe x1 y1 x2 y2 [ms]`、`input tap x y`、
-  `input text <1–64 位 [0-9A-Za-z#*]>`。整条匹配，带 `;`、管道、重定向或多一个词都不通过；其余命令照旧等解锁。
-  `live()` 用同一个判断，否则命令会在启动后被立刻 stop。
-- **注意**：`mcp__phone__screen` / `tap` 这类 UI 工具另有自己的锁屏闸门，解锁后自然恢复；`android_shell` 是解锁的入口。
-
-### 1.19 熄屏后本轮直接结束，同一轮里发不出唤醒
-
-- **现象**：连续两次「熄屏 → 想唤醒」都失败，报「你停止了本轮手机操作…下一轮会恢复」（或 ENV 版
-  「手机操控被系统中断（熄屏或无障碍断开）」）。§1.18 的白名单因此从来没被真正用上。
-- **根因**：`PhoneControl` 收到 `ACTION_SCREEN_OFF` 就 `sessions.stopAll("熄屏", SCREEN_OFF)`，
-  把**所有 task 的本轮**结束掉；`PhoneAndroidShell.run` 的 `!tasks.isCurrent(owner)` 于是对同一轮后续命令返回 stopped。
-  一轮 = 一次 assistant 回合里的全部工具调用，所以熄屏之后这一轮再也不可能发出唤醒（§1.18 的门已经让开，这道门又关上）。
-- **修法（2026-12-13）**：熄屏不再 `stopAll`，只保留 `requestInterrupt`/`finishInterrupt` 这一对（打断后台工作）
-  与 `stopSelfChecks()`。安全性由 `locked()` 保证：熄屏后除 §1.18 白名单（唤醒/解锁）外一切照旧判 locked；
-  已经在跑的工具由 `live()` 的 `!locked()` 立刻停。
-- **收益**：熄屏 → `input keyevent 224` → 上滑 → 输码，**同一轮**能完成，不必等用户回一句话。
 
