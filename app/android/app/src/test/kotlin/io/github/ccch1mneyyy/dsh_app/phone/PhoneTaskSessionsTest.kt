@@ -119,6 +119,8 @@ class PhoneTaskSessionsTest {
     @After fun close() { pool.shutdownNow(); worker.shutdown(); backgroundWorkers.toList().forEach { it.shutdown() } }
 
     private fun journalCount(): Int = journalBytes?.let { ((Json.parse(it) as Map<*, *>)["records"] as List<*>).size } ?: 0
+    private fun journalTokens(): List<Any?> = journalBytes?.let { bytes ->
+        ((Json.parse(bytes) as Map<*, *>)["records"] as List<*>).map { (it as Map<*, *>)["token"] } } ?: emptyList()
 
     @Test fun interruptingTheCallerDuringAnAppQueryDoesNotReportAUserStopOrRetryTheQuery() {
         val entered = CountDownLatch(1)
@@ -697,14 +699,15 @@ class PhoneTaskSessionsTest {
         } finally { release.countDown() }
     }
 
-    @Test fun interruptedProcessIsAcknowledgedSoTheNextTaskRuns() {
+    @Test fun earlierProcessInterruptionNeverBlocksAndStaysAHintUntilAcknowledged() {
         val old = PhoneTaskJournal({ journalBytes }, { journalBytes = it; true }, "00000000-0000-4000-8000-000000000001")
-        assertTrue(old.mark(old.record((PhoneTasks().begin() as PhoneTasks.Begin.Go).owner)))
-        val lookups = AtomicLong(); lookup = { lookups.incrementAndGet() }
-        // No settings visit, no refusal: the dead process's record is cleared on the way in (§1.10).
-        val output = invoke(null)
-        assertFalse(output.isError); assertEquals(1, lookups.get())
-        assertEquals(0, journalCount()); assertEquals(0, journal.status()["count"])
+        assertTrue(old.mark(old.record((PhoneTasks().begin() as PhoneTasks.Begin.Go).owner), PhoneToolCatalog.ANDROID_SHELL, "sleep"))
+        assertFalse(invoke(null, tool = PhoneToolCatalog.SCREEN).isError) // The App restarted mid-call (#3621).
+        assertEquals(1, journal.status()["count"]); assertEquals(2, journalCount())
+        assertEquals("android_shell", (journal.status()["last"] as Map<*, *>)["tool"])
+        assertTrue(journal.acknowledge(journal.status()["batchToken"] as String))
+        assertEquals(0, journal.status()["count"]); assertEquals(1, journalCount()) // The live scope keeps its own record.
+        assertFalse(invoke(null, tool = PhoneToolCatalog.SCREEN).isError)
     }
 
     @Test fun listingAppsDoesNotReadOrWriteTheBrokenJournal() {
@@ -728,12 +731,12 @@ class PhoneTaskSessionsTest {
     }
 
     @Test fun activeThinkingAndPurePauseKeepOneTokenUntilActualEnd() {
-        assertFalse(invoke("A", tool = PhoneToolCatalog.SCREEN).isError); val original = journalBytes
+        assertFalse(invoke("A", tool = PhoneToolCatalog.SCREEN).isError); val original = journalTokens()
         val task = task("A"); val owner = task.tasks.activeOwner()!!
         task.tasks.setPausedIfCurrent(owner, true); sessions.settleInactive(task)
-        assertEquals(original, journalBytes)
+        assertEquals(original, journalTokens())
         task.tasks.setPausedIfCurrent(owner, false)
-        assertFalse(invoke("A", tool = PhoneToolCatalog.SCREEN).isError); assertEquals(original, journalBytes)
+        assertFalse(invoke("A", tool = PhoneToolCatalog.SCREEN).isError); assertEquals(original, journalTokens())
         end("A"); assertEquals(0, journalCount())
     }
 
