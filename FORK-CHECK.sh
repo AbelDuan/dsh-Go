@@ -77,6 +77,10 @@ need $A/phone/PhoneAndroidShell.kt 'wakesWhileLocked' 2 'wakesWhileLocked'
 need $A/phone/PhoneAndroidShell.kt 'if (locked() && !waking)' 1 'gate 放行白名单'
 echo "== 空闲持有者回收（§1.20）"
 need $A/phone/PhoneTaskSessions.kt 'reclaimIdleMain' 3 'reclaimIdleMain（定义+两处调用）'
+echo "== root 中继（§1.23）"
+need $A/phone/shell/RootRelay.kt 'startServer' 1 'App 内嵌 relay 服务端'
+need $A/phone/shell/RootRelay.kt 'RETRY_MS' 2 'bring-up 30s 重试'
+need $A/runtime/DshService.kt 'RootRelay.ensure' 1 '服务启动时 bring-up'
 echo "== root 通道 / 始终允许（§1.10 §1.11）"
 need $A/runtime/DshService.kt 'RootRelay' - 'RootRelay 引用'
 need $A/phone/PhoneCore.kt '{ env.policies().alwaysAllowEnabled }' 1 'shell 传 alwaysAllow'

@@ -29,7 +29,7 @@
 
 ---
 
-## 0. 速查：22 条修复一张表
+## 0. 速查：23 条修复一张表
 
 | # | 症状 | 一句话修法 | 关键文件 · 判定串 |
 |---|---|---|---|
@@ -55,6 +55,7 @@
 | 1.20 | 「另一个对话使用」等 30 秒也放不出来 | 空闲持有者回收 `reclaimIdleMain` | `PhoneTaskSessions.kt` |
 | 1.21 | 锁屏仍拒唤醒、多个后台与空白卡片 | `prepareCall` 也放行；`singleTask` 单任务 | `PhoneCore.kt` / `AndroidManifest.xml` |
 | 1.22 | 分屏 9:1 时不停重排 | 沿用进窄条前的尺寸并裁切 | `narrow_pane_guard.dart` / `app.dart` |
+| 1.23 | 经常说拿不到 root（rsh 中继不可达） | App 内嵌 relay + 30s 重试 | `RootRelay.kt` |
 
 ## 1. 改动清单
 
@@ -458,6 +459,21 @@
 - **验证（`wm size 300x1672` 模拟窄条，装机 12104400）**：dsh 保留横屏 expanded 布局，只显示顶部一条
   （菜单键 / 标题 / 模型 / 语音 / 新对话 / 详情按钮均在原位），没有切到 compact。恢复 `wm size reset` 后正常。
 
+### 1.23 root 中继经常不可达（「拿不到 root 权限」）（2026-12-17）
+
+- **现象**：`~/.dsh/root-relay/rsh` 经常报「root-relay 不可达（Connection refused）：中继未启动」，
+  会话里因此说「拿不到 root 权限」。`/root/.dsh/root-relay/port` = 37121，token 文件在，位置没变。
+- **根因（两条都在 `phone/shell/RootRelay.kt`）**：
+  1. `ensure()` 用 `attempted.compareAndSet(false, true)` —— 每个 App 进程**只试一次**开始/重启中继；
+     一旦这次 `su -c` 起 `dsr` 失败（授权未弹完/超时/被回收），整个进程生命周期都不会再试。
+  2. 中继本体是 `su -c 'setsid nohup …/dsr &'` 起的子进程。不少管理器在 `su` 命令退出时会带走
+     它的进程组 —— dsr 活不下来（之前也实测过「dsr 不能在被后台化后存活」）。
+- **修法**：`RootRelay` 变成**App 进程内自带的 TCP 服务端**（bind 127.0.0.1:37121，协议与 dsr 相同：
+  token 行 → `READY` → 每命令一行输出、结束 `__END__ <rc>`），命令用 `su -c` 执行；端口被占时退回原
+  `dsr` 启动。bring-up 线程**每 30 秒重试**并把 token/port 写回 guest 的 `~/.dsh/root-relay/`。
+- **保障**：`RootRelay.kt` 是我们新增的文件（上游没有），合并不产生冲突；`FORK-CHECK.sh` 加了三项
+  （`startServer`、`RETRY_MS`×2、`DshService.kt` 里的 `RootRelay.ensure` 调用），上游改 `DshService` 时会被抓出来。
+
 ## 2. 上游更新后怎么合
 
 1. **不需要再点 Sync fork**：`AbelDuan/dsh-go-ci` 里的 **Sync upstream into custom** 会自己跑
@@ -545,10 +561,12 @@ git push origin custom
     （`parse` 失败 + `env.isLocked()`）要改成「先 `parse` 拿到 shell，再 `isLocked() && !wakesWhileLocked(shell.command)`」，
     否则锁屏唤醒又被最外层拒掉。冲突时取上游再重放这一处。
 18. **`phone/PhoneTaskSessions.kt`（§1.20）**：保住 `reclaimIdleMain()` 与两处 `acquire` 判定前的调用。
+20. **`phone/shell/RootRelay.kt`（§1.23）**：App 内嵌 relay 服务端（`startServer`）+ `RETRY_MS` 重试；上游不会改这个文件，
+    但 `DshService.kt` 的 `RootRelay.ensure(this)` 调用点要保住（上游重写 `DshService` 易丢）。
 19. **`app/lib/app.dart` + `app/lib/ui/shell/narrow_pane_guard.dart`（§1.22）**：`MaterialApp.builder` 里
     `MirroredSideInsets(child: NarrowPaneGuard(child: child!))` 两处（ohos 分支与非 ohos 分支）；新文件
     上游没有，建 tree 时要带。
-20. **合并后一律跑 `bash FORK-CHECK.sh`**（37 项，§1.1–§1.22 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修，
+21. **合并后一律跑 `bash FORK-CHECK.sh`**（37 项，§1.1–§1.22 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修，
     并且**把新增的判定串补进 `FORK-CHECK.sh`**——它和这份文档是同一套事实的两个面。
 
 ### 2.0 版本号与包名：与上游发布版逐位一致
