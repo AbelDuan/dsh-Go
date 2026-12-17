@@ -471,6 +471,8 @@
 - **修法**：`RootRelay` 变成**App 进程内自带的 TCP 服务端**（bind 127.0.0.1:37121，协议与 dsr 相同：
   token 行 → `READY` → 每命令一行输出、结束 `__END__ <rc>`），命令用 `su -c` 执行；端口被占时退回原
   `dsr` 启动。bring-up 线程**每 30 秒重试**并把 token/port 写回 guest 的 `~/.dsh/root-relay/`。
+- **实测（`12140330-relay`，2026-12-17 08:17 装机）**：`~/.dsh/root-relay/rsh 'id'` → `uid=0(root) … u:r:ksu:s0`；
+  `rsh 'echo hello; id -u; getprop ro.build.version.release'` → `hello / 0 / 17`，连续两次调用都通；`android_shell id` 同样 uid=0。
 - **保障**：`RootRelay.kt` 是我们新增的文件（上游没有），合并不产生冲突；`FORK-CHECK.sh` 加了三项
   （`startServer`、`RETRY_MS`×2、`DshService.kt` 里的 `RootRelay.ensure` 调用），上游改 `DshService` 时会被抓出来。
 
