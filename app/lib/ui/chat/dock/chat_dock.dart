@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../l10n/l10n.dart';
 import '../../../state/chat_state.dart';
 import '../../../state/goal_dock_state.dart';
+import '../../../ui_config/ui_config.dart' show UiHideItem, uiHiddenProvider;
 import '../../../state/interrupted_turns_state.dart';
 import '../../../state/session_attention_state.dart';
 import '../../../state/sessions_state.dart';
@@ -56,8 +57,9 @@ class TodoDockSlot extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref.watch(uiHiddenProvider(UiHideItem.todoPill));
     final (items, running) = ref.watch(chatProvider(sessionId).select((s) => (s.todos, s.running)));
-    final todos = TodoDockSummary.of(items, running: running);
+    final todos = hidden ? null : TodoDockSummary.of(items, running: running);
     return DockSlot(
       key: const ValueKey('todo'),
       child: todos == null ? null : TodoBar(key: ValueKey(sessionId), summary: todos),
@@ -73,10 +75,11 @@ class GoalDockSlot extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final hidden = ref.watch(uiHiddenProvider(UiHideItem.goalBar));
     final goal = ref.watch(goalDockProvider(sessionId));
     return DockSlot(
       key: const ValueKey('goal'),
-      child: goal == null ? null : GoalBar(goal: goal, onTap: () => runGoalActions(context, ref, sessionId)),
+      child: hidden || goal == null ? null : GoalBar(goal: goal, onTap: () => runGoalActions(context, ref, sessionId)),
     );
   }
 }

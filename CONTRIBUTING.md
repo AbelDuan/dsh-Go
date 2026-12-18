@@ -1,6 +1,6 @@
 # 参与贡献
 
-[English](CONTRIBUTING.en.md) · [项目首页](README.md)
+[English](CONTRIBUTING.en.md) · [项目首页](README.zh.md)
 
 ## 暂不接受外部 Pull Request
 
@@ -24,14 +24,14 @@
 
 ## 准备开发环境
 
-按 [README](README.md) 完成工具链与运行时准备。普通 App 开发不需要维护者的签名密钥、内测通道令牌或生产部署凭据。
+按 [README](README.zh.md) 完成工具链与运行时准备。普通 App 开发不需要维护者的签名密钥、内测通道令牌或生产部署凭据。
 
 - Flutter/Dart：使用仓库对应的 Flutter 版本和 App 的 Dart SDK 要求。
 - Android：JDK 17，运行时 ABI 与 APK flavor 匹配。
 - 插件 SDK：Node.js 22.19 或更新版本。SDK 在 `sdk/plugin-kit/` 内使用，尚未发布到 npm。
 - 鸿蒙：OpenHarmony 公开 SDK（API 26）和 JDK 17 就能在 Linux 上编 ArkTS；Dart 产物由 Actions 在 macOS 上编。详见 [app/ohos/README.md](app/ohos/README.md)。
 
-内置运行时使用 DSH `0.3.0-rc.1`，Android 的 Node.js 为 `24.22.3`。运行时构建和 CI 按 `runtime/build-runtime.sh` 的 `DSH_VERSION` 选择 lock；`runtime/locks/dsh-0.2.1-rc.4/` 和 `runtime/locks/dsh-0.2.2-rc.1/` 保留作旧主机兼容测试基线。
+内置运行时使用 DSH `0.3.0-rc.2`，Android 的 Node.js 为 `24.22.3`。运行时构建和 CI 按 `runtime/build-runtime.sh` 的 `DSH_VERSION` 选择 lock；`runtime/locks/dsh-0.2.1-rc.4/` 和 `runtime/locks/dsh-0.2.2-rc.1/` 保留作旧主机兼容测试基线。
 
 ## 修改范围
 
