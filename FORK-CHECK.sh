@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# dsh-go fork：合并上游后复核全部不变量（§1.1–§1.18）。
+# dsh-go fork：合并上游后复核全部不变量（§1.1–§1.23）。
 # 用法：check.sh            → 查 GitHub 上的 custom 分支（默认）
 #      check.sh --local    → 查 /root/workspace/dsh-Go 工作树
 set -u
@@ -78,7 +78,7 @@ need $A/phone/PhoneAndroidShell.kt 'if (locked() && !waking)' 1 'gate 放行白�
 echo "== 空闲持有者回收（§1.20）"
 need $A/phone/PhoneTaskSessions.kt 'reclaimIdleMain' 3 'reclaimIdleMain（定义+两处调用）'
 echo "== root 中继（§1.23）"
-need $A/phone/shell/RootRelay.kt 'startServer' 1 'App 内嵌 relay 服务端'
+need $A/phone/shell/RootRelay.kt 'startServer' 2 'App 内嵌 relay 服务端（定义+调用）'
 need $A/phone/shell/RootRelay.kt 'RETRY_MS' 2 'bring-up 30s 重试'
 need $A/runtime/DshService.kt 'RootRelay.ensure' 1 '服务启动时 bring-up'
 echo "== root 通道 / 始终允许（§1.10 §1.11）"

@@ -5,12 +5,12 @@
 本仓库只做一件事：**在上游之上叠一组本机（Xiaomi 折叠屏 2608BPX34C / Android 17 / HyperOS 4）的修复**，
 并且让上游更新时可以合并，而不是重新打补丁。
 
-| 分支 | 内容 | 当前（2026-12-15 核对） |
+| 分支 | 内容 | 当前（2026-12-18 核对） |
 | --- | --- | --- |
-| `main` | 上游镜像，只同步，不放任何本地修改 | `99185ce48`（= 上游 `main`）|
-| `custom` | 默认分支 = `main` + 本 fork 的修复 | `4a478b351`（§1.1–§1.22；已合并 v1.9.2）|
+| `main` | 上游镜像，只同步，不放任何本地修改 | `9238e7d82`（= 上游 `main`）|
+| `custom` | 默认分支 = `main` + 本 fork 的修复 | `b28c1ea7c`（§1.1–§1.23；已合并 v2.1.0）|
 
-**上游状态（2026-12-15 核对）**：已合并上游 **v1.9.2**（`main` `99185ce48`，45 提交 / 300 文件；合并提交 `51ce08b5e`），`compare/main...custom` = ahead 105 / behind 0。版本号按上游 `1.9.2+12140330` 固定。
+**上游状态（2026-12-18 核对）**：已合并上游 **v2.1.0**（`main` `9238e7d82`，合并提交 `b28c1ea7c`），`compare/main...custom` = ahead 110 / behind 0。版本号按上游 `2.1.0+12171406` 固定。
 
 > **硬规则（用户 2026-11-26）**：**动任何代码之前先查上游**。先
 > `GET /repos/AbelDuan/dsh-Go/compare/<upstream-main>...<custom>` 看 `behind_by`，
@@ -541,13 +541,19 @@ git push origin custom
     编译在 Actions 里跑（Kotlin 单测不一定全跑，至少保证能编过）；只改文档不会触发，需要时手动
     Run workflow。
 
-12. **`app/lib/l10n/` 五个文件（`app_{zh,en}.arb` + `gen/` 三件）永远取上游、再重放我们的 `dockTasks*`**（7 个 key，
-    其中 4 个带 `{count}`）。上游从 `lib/l10n/parts/` 重新生成，key 顺序整体变动，**三方文本合并会把上游的新 key 全丢掉**
+12. **`app/lib/l10n/`（6 语言）永远取上游、再重放我们的 `dockTasks*`**（7 个 key，其中 4 个带 `{count}`）。
+    2026-12-17 上游加了 es/ja/ko/ru，现在共 6 个 locale：`parts/tasks_bar_{zh,en,ja,ru,es,ko}.arb`、
+    `app_{zh,en,ja,ru,es,ko}.arb`、`gen/app_localizations_{en,zh,es,ja,ko,ru}.dart` 与 `gen/app_localizations.dart`。
+    上游从 `lib/l10n/parts/` 用 `tool/l10n_merge.py` 重新生成，key 顺序整体变动，**三方文本合并会把上游的新 key 全丢掉**
     （2026-12-08 实测：合并结果缺 `phoneSkillRole*` / `whaleIsland*`，构建报一堆 `isn't defined for the type 'L10n'`）。
-    做法：上游原文 → 在 JSON 末尾 `}` 前插我们的 key（最后一条**不加逗号**）→ 三件 gen 里在
-    `String get shellChatTitle;` / `String get shellChatTitle => ` 之后插声明与实现。
+    做法：上游原文 → 在 JSON 末尾 `}` 前插我们的 key（最后一条**不加逗号**）→ 6 个 locale 的 gen 里各补 7 个 getter/method
+    （中文/英文用原文，其余语言用本 fork 补的译文），抽象类 `app_localizations.dart` 里 7 个声明必须单独成行
+    （2026-12-15 那份把 `String dockTasksWaiting(int count);` 粘在了 `/// **…**` 注释行尾，声明被注释吞掉，
+    靠 `generate: true` 构建时重新生成才没报错，这次已修）。新语言若缺 `tasks_bar_<lang>.arb`，`l10n_merge.py` 直接报错。
 13. **`app/lib/ui/chat/chat_screen.dart` 也取上游、只补一行** `TasksDockSlot(sessionId: sessionId),`
-    （在 `GoalDockSlot(...)` 之后）。上游频繁给 `ChatScreen` 加参数（如 `back`），文本合并会留旧构造函数，
+    （在 `GoalDockSlot(...)` 之后）。
+    `chat_dock.dart` 同理：取上游后补回 `TasksDockSlot` 及其 state 导入（`interrupted_turns_state` / `session_attention_state` / `sessions_state`），
+    并保留上游新加的 `ui_config` show `UiHideItem, uiHiddenProvider`。上游频繁给 `ChatScreen` 加参数（如 `back`），文本合并会留旧构造函数，
     报 `No named parameter with the name 'back'`。
 
 14. **`AndroidManifest.xml` / `MainActivity.kt`（§1.17）**：`io.flutter.embedding.android.RenderMode=texture`
@@ -568,7 +574,7 @@ git push origin custom
 19. **`app/lib/app.dart` + `app/lib/ui/shell/narrow_pane_guard.dart`（§1.22）**：`MaterialApp.builder` 里
     `MirroredSideInsets(child: NarrowPaneGuard(child: child!))` 两处（ohos 分支与非 ohos 分支）；新文件
     上游没有，建 tree 时要带。
-21. **合并后一律跑 `bash FORK-CHECK.sh`**（37 项，§1.1–§1.22 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修，
+21. **合并后一律跑 `bash FORK-CHECK.sh`**（39 项，§1.1–§1.23 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修，
     并且**把新增的判定串补进 `FORK-CHECK.sh`**——它和这份文档是同一套事实的两个面。
 
 ### 2.0 版本号与包名：与上游发布版逐位一致
@@ -710,6 +716,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
+| 2026-12-18 | `9238e7d82`（v2.1.0） | 合并提交 `b28c1ea7c`。双方都改过的 blob 10 个：8 个 clean 三方合并（PetOverlay / app.dart / rtbuild.py / l10n en+zh 五件）；冲突 2 个：`chat_screen.dart` 取上游 + `TasksDockSlot`，`chat_dock.dart` 取上游 import + 本 fork 的 state import 与任务条。l10n 按 §2.12 取上游并把 `dockTasks*` 重放到 6 个 locale（新增 `tasks_bar_{es,ja,ko,ru}.arb` 与对应译文），并修好 gen 抽象类里被注释吞掉的 7 个声明。`FORK-CHECK.sh` 的 `startServer` 预期从 1 改为 2（定义+调用）。`upstream-version.txt` → `12171406`。 |
 | 2026-12-11 | `4fe7b2d28`（54 提交，`v1.8.2`） | 合并提交 `580894ce8`。冲突 1 处：`PhoneCore.kt`（上游每轮重写；**该文件是 CRLF**，字面量替换会 miss，得用正则补 `{ env.policies().alwaysAllowEnabled }`）；`chat_screen.dart` 与 l10n 五件按 §2.12/13 从上游重建；上游删了 `docs/design/phone-overlay.md`，接受删除。同一次提交里给任务条加了「跑完没看」（`finished`）。12-12 00:18 装机 `12112358` / 1.8.2 |
 | 2026-12-10 | `ffc7dfa8c`（13 提交，`v1.8.1`） | 合并提交 `0b232cb8d`，**无冲突**（上游这轮只动伙伴小屋/鲸屿/媒体，没碰 phone 层）；合并后复核 16 条不变量全在。首次构建撞 Maven Central **429**，重跑通过；17:49 装机 `12101720` / 1.8.1 |
 | 2026-12-08 | `c45a8456e`（**493 提交**，1.6.x → 1.7.0） | 合并提交 `77dad43c3`，冲突 6 处全在 phone 层：`PhoneCore.kt`（上游重写，取 theirs + 补回 `{ env.policies().alwaysAllowEnabled }` 实参）、`PhoneTaskJournal.kt`（theirs 的 `corrupt` state + 我们的 `autoAcked`）、`PhoneA11yService.kt`（theirs 结构 + 我们的 `onObstaclesChanged()` / `refreshImmersive()`）、`PhoneGuest.kt`（用上游 `task`/`run` 说法，保留 root 与「始终允许」）、`DshService.kt`（两个 import 都留）、`PhoneTaskSessionsTest.kt`（我们的中断测试 + 上游 corrupt 测试）。另外 l10n 五件与 `chat_screen.dart` 需要**取上游再重放**（两次构建失败的原因，见 §2 第 12–13 条）；2026-12-08 11:54 装机 `12081134`；随后上游又推 2 个提交（`10f09d474` / `97eb1c744`，伙伴小屋 + 鲸屿），再合一次（`586117c03`，无冲突），15:10 装机 `12081446`（首次构建撞 Maven Central 429，重跑通过）|
