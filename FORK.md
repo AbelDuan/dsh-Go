@@ -27,6 +27,8 @@
 归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/12140330-192/`。
 `/sdcard/Download/DSH-Go/builds/dsh-Go/12130122/`。
 
+
+**2.1.0 构建**：run `50204721247`（2026-12-18 10:10 +08），产物 `/sdcard/Download/DSH-Go/builds/dsh-Go/12171406-210/app-arm64-release.apk`（274 MiB，`d1b9fc88…21a4bb`）；签名 `CN=dsh-go` / `acd9272d…d49908`，`versionCode=12171406` / `versionName=2.1.0`，包名 `io.github.ccch1mneyyy.dsh_app`。
 ---
 
 ## 0. 速查：23 条修复一张表
@@ -716,7 +718,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
-| 2026-12-18 | `9238e7d82`（v2.1.0） | 合并提交 `b28c1ea7c`。双方都改过的 blob 10 个：8 个 clean 三方合并（PetOverlay / app.dart / rtbuild.py / l10n en+zh 五件）；冲突 2 个：`chat_screen.dart` 取上游 + `TasksDockSlot`，`chat_dock.dart` 取上游 import + 本 fork 的 state import 与任务条。l10n 按 §2.12 取上游并把 `dockTasks*` 重放到 6 个 locale（新增 `tasks_bar_{es,ja,ko,ru}.arb` 与对应译文），并修好 gen 抽象类里被注释吞掉的 7 个声明。`FORK-CHECK.sh` 的 `startServer` 预期从 1 改为 2（定义+调用）。`upstream-version.txt` → `12171406`。 |
+| 2026-12-18 | `9238e7d82`（v2.1.0） | 合并提交 `b28c1ea7c`。双方都改过的 blob 10 个：8 个 clean 三方合并（PetOverlay / app.dart / rtbuild.py / l10n en+zh 五件）；冲突 2 个：`chat_screen.dart` 取上游 + `TasksDockSlot`，`chat_dock.dart` 取上游 import + 本 fork 的 state import 与任务条。l10n 按 §2.12 取上游并把 `dockTasks*` 重放到 6 个 locale（新增 `tasks_bar_{es,ja,ko,ru}.arb` 与对应译文），并修好 gen 抽象类里被注释吞掉的 7 个声明。`FORK-CHECK.sh` 的 `startServer` 预期从 1 改为 2（定义+调用）。`upstream-version.txt` → `12171406`。构建 run `50204721247` 成功（APK 286,609,966 B，sha256 `d1b9fc88…21a4bb`，已验签 CN=dsh-go）。 |
 | 2026-12-11 | `4fe7b2d28`（54 提交，`v1.8.2`） | 合并提交 `580894ce8`。冲突 1 处：`PhoneCore.kt`（上游每轮重写；**该文件是 CRLF**，字面量替换会 miss，得用正则补 `{ env.policies().alwaysAllowEnabled }`）；`chat_screen.dart` 与 l10n 五件按 §2.12/13 从上游重建；上游删了 `docs/design/phone-overlay.md`，接受删除。同一次提交里给任务条加了「跑完没看」（`finished`）。12-12 00:18 装机 `12112358` / 1.8.2 |
 | 2026-12-10 | `ffc7dfa8c`（13 提交，`v1.8.1`） | 合并提交 `0b232cb8d`，**无冲突**（上游这轮只动伙伴小屋/鲸屿/媒体，没碰 phone 层）；合并后复核 16 条不变量全在。首次构建撞 Maven Central **429**，重跑通过；17:49 装机 `12101720` / 1.8.1 |
 | 2026-12-08 | `c45a8456e`（**493 提交**，1.6.x → 1.7.0） | 合并提交 `77dad43c3`，冲突 6 处全在 phone 层：`PhoneCore.kt`（上游重写，取 theirs + 补回 `{ env.policies().alwaysAllowEnabled }` 实参）、`PhoneTaskJournal.kt`（theirs 的 `corrupt` state + 我们的 `autoAcked`）、`PhoneA11yService.kt`（theirs 结构 + 我们的 `onObstaclesChanged()` / `refreshImmersive()`）、`PhoneGuest.kt`（用上游 `task`/`run` 说法，保留 root 与「始终允许」）、`DshService.kt`（两个 import 都留）、`PhoneTaskSessionsTest.kt`（我们的中断测试 + 上游 corrupt 测试）。另外 l10n 五件与 `chat_screen.dart` 需要**取上游再重放**（两次构建失败的原因，见 §2 第 12–13 条）；2026-12-08 11:54 装机 `12081134`；随后上游又推 2 个提交（`10f09d474` / `97eb1c744`，伙伴小屋 + 鲸屿），再合一次（`586117c03`，无冲突），15:10 装机 `12081446`（首次构建撞 Maven Central 429，重跑通过）|
