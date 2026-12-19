@@ -2452,6 +2452,12 @@ class L10nEs extends L10n {
   String get agentScanPathReset => 'Detección automática restaurada';
 
   @override
+  String get agentScanManualConfig => 'Configurar ruta del motor';
+
+  @override
+  String get agentScanManualConfigHint => 'Indica la ruta del ejecutable en este host para Claude, Codex y otros';
+
+  @override
   String get agentWslTitle => 'WSL';
 
   @override
@@ -2480,6 +2486,24 @@ class L10nEs extends L10n {
   String agentWslToggleFailed(String detail) {
     return 'No se pudo cambiar: $detail';
   }
+
+  @override
+  String get agentStartupTitle => 'Agente inicial';
+
+  @override
+  String get agentStartupSubtitle => 'Motor que se abre al iniciar la app';
+
+  @override
+  String get agentStartupNote => 'Se guarda por host. Cambiar de chat o abrir el historial no sobrescribe este ajuste.';
+
+  @override
+  String get agentStartupLastUsed => 'Seguir el último usado';
+
+  @override
+  String get agentStartupLastUsedSubtitle => 'Reabrir el motor que usaste la última vez';
+
+  @override
+  String get agentStartupUnavailable => 'No detectado actualmente';
 
   @override
   String get channelOfficial => 'Acceso oficial';
@@ -11803,6 +11827,119 @@ class L10nEs extends L10n {
   String get desktopSoundsSection => 'Sonidos';
 
   @override
+  String get desktopKeyPasteAttachment => 'Pegar imagen o archivo';
+
+  @override
+  String get desktopDropTitle => 'Suelta para adjuntar';
+
+  @override
+  String desktopDropTitleCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Suelta para adjuntar $count archivos',
+      one: 'Suelta para adjuntar 1 archivo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get desktopDropHint => 'Imágenes y archivos';
+
+  @override
+  String get desktopDropImagesOnlyHint => 'Aquí solo se admiten imágenes';
+
+  @override
+  String get desktopFoldersNotSupported => 'No se pueden adjuntar carpetas directamente';
+
+  @override
+  String get desktopStepPrefs => 'Preferencias';
+
+  @override
+  String get desktopBack => 'Atrás';
+
+  @override
+  String get desktopAutoStart => 'Iniciar al encender';
+
+  @override
+  String get desktopAutoStartHint =>
+      'Abrir minimizado en la bandeja al iniciar sesión en Windows para mantener el host listo';
+
+  @override
+  String get desktopReopenWizard => 'Volver a abrir el asistente';
+
+  @override
+  String get desktopReopenWizardHint => 'Revisar de nuevo agentes locales, preferencias, vinculación móvil y firewall';
+
+  @override
+  String get desktopPrefsTitle => 'Adapta el escritorio a tu ritmo';
+
+  @override
+  String get desktopPrefsText =>
+      'Previsualiza el aspecto y el comportamiento en segundo plano; podrás cambiarlo en Ajustes.';
+
+  @override
+  String get desktopPrefsAutoUpdate => 'Buscar actualizaciones automáticamente';
+
+  @override
+  String get desktopPrefsAutoUpdateHint => 'Comprueba versiones cada día y permite actualizar en un clic desde la app';
+
+  @override
+  String desktopScanSummaryReady(int count) {
+    return '$count listos';
+  }
+
+  @override
+  String desktopScanSummaryInstallable(int count) {
+    return '$count instalables';
+  }
+
+  @override
+  String desktopScanSummarySignIn(int count) {
+    return '$count requieren inicio de sesión';
+  }
+
+  @override
+  String get desktopPhoneStepsTitle => 'Vincula en tres pasos';
+
+  @override
+  String get desktopPhoneStep1 => 'Abre DSH Go en tu teléfono y ve a Dispositivos';
+
+  @override
+  String get desktopPhoneStep2 => 'Pulsa Escanear y apunta al código QR de la izquierda';
+
+  @override
+  String get desktopPhoneStep3 => 'Conexión directa en red local y relevo cifrado automático fuera de casa';
+
+  @override
+  String get desktopFirewallAllowed => 'Regla de entrada LAN permitida';
+
+  @override
+  String get desktopReadyCardAgents => 'Agentes locales';
+
+  @override
+  String get desktopReadyCardAgentsNone => 'Instálalos cuando quieras en Agentes';
+
+  @override
+  String get desktopReadyCardDesktop => 'Preferencias';
+
+  @override
+  String get desktopReadyCardPhone => 'Teléfono';
+
+  @override
+  String get desktopReadyCardPhoneLater => 'Escanea cuando quieras en Dispositivos';
+
+  @override
+  String desktopUpdateAvailablePill(String version) {
+    return 'Actualización $version disponible';
+  }
+
+  @override
+  String desktopUpdateReadyPill(String version) {
+    return 'Actualización $version lista';
+  }
+
+  @override
   String get desktopWindowTrayHardwareRender => 'Restaurar renderizado por hardware y reiniciar';
 
   @override
@@ -11819,6 +11956,9 @@ class L10nEs extends L10n {
 
   @override
   String get desktopWindowTrayTip => 'DSH Go';
+
+  @override
+  String get desktopWindowTrayCheckUpdate => 'Buscar actualizaciones';
 
   @override
   String get automaticDiagnosticsRecover => 'Recuperar registros locales';
@@ -15861,6 +16001,84 @@ class L10nEs extends L10n {
 
   @override
   String get hiveMsgSessionReset => 'Se inició una nueva sesión para esta sala';
+
+  @override
+  String roomSeatActions(String name) {
+    return 'Administrar a $name';
+  }
+
+  @override
+  String get roomManage => 'Administrar sala';
+
+  @override
+  String get roomSeatRename => 'Renombrar';
+
+  @override
+  String roomSeatRenameTitle(String name) {
+    return 'Renombrar a $name';
+  }
+
+  @override
+  String get roomSeatRenameHint => 'Escribe un nombre nuevo';
+
+  @override
+  String get roomSeatRenameCaption =>
+      'Déjalo en blanco para restaurar el nombre predeterminado; evita espacios para @menciones';
+
+  @override
+  String get roomSeatRebind => 'Vincular a una nueva sesión';
+
+  @override
+  String get roomSeatRebindAbout =>
+      'Borra el enlace de sesión anterior para continuar en una sesión nueva la próxima vez';
+
+  @override
+  String get roomSeatRebindAgent => 'Cambiar a otro agente';
+
+  @override
+  String get roomSeatRebindAgentAbout => 'Mantiene este puesto y su historial, y lo pasa a otro agente conectado';
+
+  @override
+  String get roomSeatRemove => 'Quitar de la sala';
+
+  @override
+  String roomSeatRemoveTitle(String name) {
+    return '¿Quitar a $name?';
+  }
+
+  @override
+  String get roomSeatRemoveBody =>
+      'Las tareas en curso que tenga volverán al tablero para otros miembros. Se conservarán los mensajes anteriores de la sala y su historial propio de chat.';
+
+  @override
+  String get roomSeatRemoveConfirm => 'Quitar';
+
+  @override
+  String get roomDelete => 'Eliminar sala';
+
+  @override
+  String roomDeleteTitle(String title) {
+    return '¿Eliminar «$title»?';
+  }
+
+  @override
+  String get roomDeleteBody =>
+      'Detendrá el trabajo en curso en esta sala y eliminará su registro de mensajes, tablero de tareas y archivos adjuntos. Se conservarán el historial de chat individual de cada agente y los archivos del espacio de trabajo. Esta acción no se puede deshacer.';
+
+  @override
+  String get roomDeleteConfirm => 'Eliminar sala';
+
+  @override
+  String get hivePairSshNode => 'Emparejar como equipo';
+
+  @override
+  String get hivePairSshNodeAbout =>
+      'Empareja directamente con el servicio de agentes de este host para sincronizar entre dispositivos sin SSH';
+
+  @override
+  String hivePairSshNodeDone(String name) {
+    return '$name emparejado';
+  }
 
   @override
   String get hostDetailsConnectionType => 'Tipo de conexión';
@@ -24689,7 +24907,10 @@ class L10nEs extends L10n {
   String get remoteManaged => 'Gestionado';
 
   @override
-  String get remoteAttachOnly => 'Solo conectar';
+  String get remoteAttachOnly => 'Conectar';
+
+  @override
+  String get remoteAgentsOnly => 'Agentes';
 
   @override
   String get remoteManagedHelp =>
@@ -24698,6 +24919,13 @@ class L10nEs extends L10n {
   @override
   String get remoteAttachOnlyHelp =>
       'Solo reenvía a un puerto fijo en 127.0.0.1 remoto; nunca inicia, detiene ni reinicia DSH.';
+
+  @override
+  String get remoteAgentsOnlyHelp =>
+      'Omite DSH y usa solo el host de agentes remoto (Antigravity, Codex, Claude, Hive, etc.). Requiere Node 22+.';
+
+  @override
+  String get remoteAgentsOnlyConnected => 'Conectado por SSH (solo agentes)';
 
   @override
   String get remoteDshPort => 'Puerto DSH remoto';
@@ -25779,6 +26007,18 @@ class L10nEs extends L10n {
 
   @override
   String get remotePrivateKey => 'Clave privada';
+
+  @override
+  String get remotePrivateKeySavedKeep => 'Clave privada guardada (déjala vacía para conservarla)';
+
+  @override
+  String get remotePasswordSavedKeep => 'Contraseña guardada (déjala vacía para conservarla)';
+
+  @override
+  String get remotePassphraseSavedKeep => 'Frase de paso guardada (déjala vacía para conservarla)';
+
+  @override
+  String get remoteAttachTokenSavedKeep => 'Token de acceso guardado (déjalo vacío para conservarlo)';
 
   @override
   String get remoteShow => 'Mostrar';
@@ -35997,6 +36237,16 @@ class L10nEs extends L10n {
   String updateDownloadingPercent(int percent) {
     return 'Descargando $percent%';
   }
+
+  @override
+  String get updateDesktopInstallRestart => 'Instalar y reiniciar';
+
+  @override
+  String get updateDesktopInstallingNote =>
+      'Iniciando el instalador. La aplicación se cerrará y volverá a abrirse al terminar.';
+
+  @override
+  String get updateDesktopOpenInstaller => 'Abrir instalador manualmente';
 
   @override
   String get usageStatsTitle => 'Enviar estadísticas anónimas de uso';

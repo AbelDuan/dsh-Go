@@ -47,6 +47,7 @@ export class Neighbours {
       const entry = { node: id, reached: false };
       this.#seen.set(id, entry);
       entry.feed = this.#node.subscribe(`${id}/hive`, {}, entries => this.#told(entry, entries), { onGone: () => { entry.feed = undefined; } });
+      this.#rooms.look?.({ discover: true });
     }
     for (const entry of this.#seen.values()) {
       const reached = this.#node.reaches(entry.node);
@@ -59,7 +60,7 @@ export class Neighbours {
   }
 
   #told(entry, entries) {
-    for (const [, { here, room, nodes }] of entries) {
+    for (const [, { here, room, nodes, deleted }] of entries) {
       if (here?.id && here.id !== this.#rooms.self) {
         const prev = this.#hosts.get(here.id), before = prev?.at;
         if (before && before !== entry) this.#forget(before);
@@ -72,7 +73,8 @@ export class Neighbours {
         if (before !== entry) queueMicrotask(() => this.#rooms.reachChanged(here.id, true));
         else if (freed) queueMicrotask(() => this.#rooms.hostIdle?.(here.id));
       }
-      if (room && nodes?.includes(this.#rooms.self)) this.#rooms.join(room, entry.node);
+      if (room && deleted) this.#rooms.joinIfKnown?.(room, entry.node);
+      else if (room && nodes?.includes(this.#rooms.self)) this.#rooms.join(room, entry.node);
     }
   }
 

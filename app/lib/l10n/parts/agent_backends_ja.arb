@@ -146,6 +146,8 @@
   "agentScanResetAuto": "自動検出に戻す",
   "agentScanPathSaved": "CLI パスを更新しました",
   "agentScanPathReset": "自動検出に戻しました",
+  "agentScanManualConfig": "エンジンパスを手動設定",
+  "agentScanManualConfigHint": "このホスト上の Claude や Codex などの実行ファイルパスを指定",
   "agentWslTitle": "WSL 環境",
   "agentWslScanToggle": "WSL 内の CLI をスキャン",
   "agentWslNoAutoWake": "実行中のディストリビューションのみスキャンします。休止中のものは前回のスナップショットを表示し、自動で起動しません。",
@@ -154,5 +156,11 @@
   "agentWslNoClis": "Agent CLI は見つかりませんでした",
   "agentWslNoDistros": "スキャン可能な WSL ディストリビューションがありません",
   "agentWslFoundIn": "WSL で検出",
-  "agentWslToggleFailed": "切り替えに失敗しました：{detail}"
+  "agentWslToggleFailed": "切り替えに失敗しました：{detail}",
+  "agentStartupTitle": "既定の起動エージェント",
+  "agentStartupSubtitle": "起動時に開くエンジン",
+  "agentStartupNote": "ホストごとに保存されます。チャット切替や履歴の閲覧では上書きされません。",
+  "agentStartupLastUsed": "前回を継続",
+  "agentStartupLastUsedSubtitle": "前回使っていたエンジンを開き直す",
+  "agentStartupUnavailable": "現在は未検出です"
 }

@@ -10,6 +10,7 @@ import { claimHost, DEFAULT_DATA_ROOT, lastHost } from './instance.js';
 import { readAutostart, setAutostart } from './service/autostart.js';
 import { readInstalled, RUNNER } from './service/install.js';
 import { AgentHub } from './agents/hub.js';
+import { CliEnvironmentManager } from './agents/cli-env.js';
 import { dshMcpServers } from './agents/dsh-ask.js';
 import { AGENTS_CHANNEL_PATH, createAgentRoutes } from './agents/routes.js';
 
@@ -62,11 +63,12 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
       return cookie.startsWith(`${COOKIE}=`) && matches(cookie.slice(COOKIE.length + 1));
     });
   const diagnosticLog = createDiagnosticLog(dataRoot, logger);
-  const hub = new AgentHub({ dataRoot, logger: diagnosticLog, appVersion: VERSION, mcpServers: dshMcpServers, peers: [] });
+  const cliEnv = new CliEnvironmentManager();
+  const hub = new AgentHub({ dataRoot, logger: diagnosticLog, appVersion: VERSION, mcpServers: dshMcpServers, peers: [], cliEnv });
   const routes = createAgentRoutes({ send, getHub: () => hub });
   const startedAt = Date.now();
   let closing, release, restarting, gateway, autostartReading;
-  const dsh = createDsh({ dataRoot, ...dshOptions });
+  const dsh = createDsh({ dataRoot, cliEnv, ...dshOptions });
 
   const server = createServer((req, res) => {
     void handle(req, res).catch(() => {
@@ -141,16 +143,26 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
 
   /** The person's own DSH, when there is one (dsh.js). */
   async function dshRoute(req, res) {
-    if (req.method === 'GET') return send(res, 200, await dsh.status());
+    if (req.method === 'GET') return send(res, 200, await dsh.status(undefined, { maxProbeMs: 2_000 }));
     if (req.method !== 'POST') return error(res, 405, 'method-not-allowed', 'method not allowed');
     const { action } = await readJson(req);
-    if (action !== 'start' && action !== 'install') return error(res, 400, 'bad-request', 'action must be start or install');
-    try { send(res, 200, await dsh[action]()); }
-    catch (failure) { error(res, failure.code === 'not-installed' ? 409 : 502, failure.code ?? 'failed', failure.message); }
+    if (action !== 'start' && action !== 'stop' && action !== 'restart' && action !== 'install') {
+      return error(res, 400, 'bad-request', 'action must be start, stop, restart or install');
+    }
+    try {
+      if (action === 'stop') {
+        const { stopped } = await dsh.stop();
+        return send(res, 200, { ...await dsh.status(), stopped });
+      }
+      send(res, 200, await dsh[action]());
+    } catch (failure) {
+      const status = failure.code === 'not-installed' || failure.code === 'stopped' ? 409 : 502;
+      error(res, status, failure.code ?? 'failed', failure.message);
+    }
   }
 
   const restart = () => { void close({ restart: true }).then(onRestart, onRestart); };
-  const restartIfIdle = () => { if (hub.liveSessions().every(live => live.status === 'idle')) restart(); };
+  const restartIfIdle = () => { if (hub.liveSessions().every(live => live.status === 'idle') && !hub.busy?.()) restart(); };
 
   server.on('upgrade', (req, socket, head) => {
     const reject = status => socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
@@ -173,9 +185,17 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
     routes.dispose();
     gateway?.close();
     const stopped = new Promise((resolve, reject) => server.close(failure => failure ? reject(failure) : resolve()));
-    try { await Promise.all([hub.dispose().finally(() => diagnosticLog.close()), stopped]); }
+    server.closeIdleConnections?.();
+    const forceClose = setTimeout(() => server.closeAllConnections?.(), 250);
+    forceClose.unref?.();
+    // Stop host-managed `dsh web` only when this host owned the dataRoot and is not handing over on hot-restart.
+    const dshStopped = !restart && release ? dsh.stop() : undefined;
+    try { await Promise.all([hub.dispose().finally(() => diagnosticLog.close()), stopped.finally(() => clearTimeout(forceClose)), dshStopped]); }
     // Left in place for the one that takes over.
-    finally { if (!restart) await release?.(); }
+    finally {
+      if (dshStopped) await dshStopped.catch(() => {});
+      if (!restart) await release?.();
+    }
   })();
 
   const address = server.address();
@@ -183,13 +203,13 @@ export async function startAgentHost({ host = '127.0.0.1', port = 0, dataRoot = 
   // Reached from this computer, where an address such as 0.0.0.0 is not one to connect to.
   const local = { '0.0.0.0': '127.0.0.1', '::': '[::1]' }[address.address] ?? hostname;
   try {
+    release = await claimHost(dataRoot, { v: 1, url: `http://${local}:${address.port}`, token, pid: process.pid, version: VERSION, build, program: process.execPath });
     gateway = new Gateway({
       dataRoot, version: VERSION, token: () => token, node: () => hub.node, dsh, logger: diagnosticLog,
       target: () => ({ host: local.replace(/^\[|\]$/g, ''), port: address.port }),
       // DSH_GO_GATEWAY_HOST: where the gateway listens (default every interface); 127.0.0.1 for runs that must not meet a firewall.
       ...process.env.DSH_GO_GATEWAY_HOST ? { listen: { host: process.env.DSH_GO_GATEWAY_HOST } } : {}, ...gatewayOptions,
     });
-    release = await claimHost(dataRoot, { v: 1, url: `http://${local}:${address.port}`, token, pid: process.pid, version: VERSION, build, program: process.execPath });
   } catch (failure) {
     await close();
     throw failure;

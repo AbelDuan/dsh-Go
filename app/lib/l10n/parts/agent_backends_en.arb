@@ -260,6 +260,8 @@
   "agentScanResetAuto": "Reset to auto-detect",
   "agentScanPathSaved": "CLI path updated",
   "agentScanPathReset": "Restored auto-detection",
+  "agentScanManualConfig": "Configure engine path",
+  "agentScanManualConfigHint": "Set the executable path on this host for Claude, Codex, and more",
   "agentWslTitle": "WSL",
   "agentWslScanToggle": "Scan CLIs in WSL",
   "agentWslNoAutoWake": "Only running distros are scanned. Sleeping distros show their last snapshot and won't be woken automatically.",
@@ -275,5 +277,11 @@
         "type": "String"
       }
     }
-  }
+  },
+  "agentStartupTitle": "Default startup agent",
+  "agentStartupSubtitle": "Engine opened on app launch",
+  "agentStartupNote": "Saved per host. Switching chats or opening history won't overwrite this.",
+  "agentStartupLastUsed": "Follow last used",
+  "agentStartupLastUsedSubtitle": "Reopen whichever engine you used last",
+  "agentStartupUnavailable": "Not currently detected"
 }
