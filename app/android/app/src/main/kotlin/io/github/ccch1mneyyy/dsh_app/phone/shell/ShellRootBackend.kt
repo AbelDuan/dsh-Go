@@ -1,83 +1,125 @@
 package io.github.ccch1mneyyy.dsh_app.phone.shell
 
 import android.content.Context
-import io.github.ccch1mneyyy.dsh_app.phone.background.Bundles
+import io.github.ccch1mneyyy.dsh_app.phone.background.RootCommands
+import io.github.ccch1mneyyy.dsh_app.phone.background.RootProcess
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Root shell channel. `su -c` starts the very same [AndroidShellMain] the self-ADB backend talks
- * to, so job handling, output limits and cancellation are the ones already in use; the only new
- * piece is the transport, which is this process's own pipes.
+ * Plugin-gated UID 0 shell backend reusing [RootCommands] (`su -c`) and [AndroidShellMain].
  *
- * Nothing outside the APK is needed: the superuser manager authorizes `su` once for the App and
- * that authorization *is* the capability — no KernelSU module, no daemon to install, no pairing.
+ * Uses a 30s initial probe timeout so first-time Magisk / KernelSU / APatch authorization prompts
+ * do not time out prematurely, drains stderr independently without exposing raw `su` output, and
+ * never invokes `su` from [status].
  */
-internal class ShellRootBackend(private val context: Context, private val onChanged: () -> Unit = {}) {
-    private val guard = Any()
-    private var link: ShellLink? = null
-    private var lastError: String? = null
-
-    fun status(): Map<String, Any?> = synchronized(guard) {
-        linkedMapOf("available" to (link?.alive() == true), "lastError" to lastError)
-    }
-
-    fun connect(wanted: () -> Boolean): ShellConnection = synchronized(guard) {
-        link?.takeIf { it.alive() }?.let { return ShellConnection(it) }
-        closeLocked()
-        if (!wanted()) return ShellConnection(errorCode = "cancelled")
-        val child = try {
-            ProcessBuilder(command()).start()
-        } catch (_: Exception) {
-            lastError = "rootUnavailable"
-            onChanged()
-            return ShellConnection(errorCode = "rootUnavailable")
-        }
-        // su and the manager write here too (authorization prompts, denials): drain, keep nothing.
-        Thread({
-            runCatching {
-                val buffer = ByteArray(4096)
-                while (child.errorStream.read(buffer) >= 0) { }
-            }
-        }, "dsh-shell-root-stderr").apply { isDaemon = true; start() }
-        if (!wanted()) {
-            runCatching { child.destroyForcibly() }
-            return ShellConnection(errorCode = "cancelled")
-        }
-        val input = child.inputStream
-        val output = child.outputStream
-        val synced = AtomicBoolean(false)
-        val created = ShellLink("root", { request ->
-            if (!synced.getAndSet(true)) ShellWire.sync(input)
-            ShellWire.write(output, Bundles.marshal(request))
-            Bundles.unmarshal(ShellWire.read(input) ?: throw IOException("transportLost"))
-        }, { child.isAlive }, { runCatching { child.destroyForcibly() } })
-        link = created
-        lastError = null
-        onChanged()
-        ShellConnection(created)
-    }
-
-    fun disconnect() = synchronized(guard) {
-        closeLocked()
-        onChanged()
-    }
-
-    private fun closeLocked() {
-        val current = link
-        link = null
-        current?.close()
-    }
-
-    /** The command `su` runs: the APK's own classes, the shell host, on the child's stdio. */
-    private fun command(): List<String> {
+internal class ShellRootBackend(
+    private val context: Context,
+    private val isUnlocked: () -> Boolean,
+    private val onChanged: () -> Unit,
+    private val spawn: (List<String>) -> Process = RootProcess::startSu,
+    private val initialProbeTimeoutMs: Long = INITIAL_PROBE_TIMEOUT_MS,
+    private val commandProvider: () -> List<String> = {
         val info = context.applicationInfo
-        val paths = listOf(info.sourceDir) + info.splitSourceDirs.orEmpty()
-        require(paths.all { it.startsWith('/') && ':' !in it && '\u0000' !in it })
-        val classpath = paths.joinToString(":") { "'" + it.replace("'", "'\\''") + "'" }
-        return listOf(
-            "su", "-c",
-            "CLASSPATH=$classpath exec /system/bin/app_process /system/bin ${AndroidShellMain::class.java.name}",
+        RootCommands.appProcessFor(
+            AndroidShellMain::class.java.name,
+            info.sourceDir,
+            info.splitSourceDirs.orEmpty().toList(),
         )
+    },
+) {
+    private val guard = Any()
+    private var generation = 0L
+    private var busy = false
+    @Volatile private var starting = false
+    @Volatile private var channel: ShellLink? = null
+
+    fun status(): Map<String, Any?> {
+        val unlocked = runCatching { isUnlocked() }.getOrDefault(false)
+        val connected = unlocked && channel?.alive() == true
+        return mapOf(
+            "available" to unlocked,
+            "connected" to connected,
+            "starting" to (unlocked && starting),
+        )
+    }
+
+    fun connect(wanted: () -> Boolean): ShellConnection {
+        if (!runCatching { isUnlocked() }.getOrDefault(false)) {
+            disconnect()
+            return ShellConnection(errorCode = "rootPluginRequired")
+        }
+        channel?.takeIf { it.alive() && it.uid == 0 && wanted() }?.let { return ShellConnection(it) }
+        val ticket = synchronized(guard) {
+            if (busy) return ShellConnection(errorCode = "busy")
+            busy = true
+            starting = true
+            generation
+        }
+        onChanged()
+        var candidate: ShellLink? = null
+        var published = false
+        return try {
+            if (!valid(ticket) || !wanted()) return ShellConnection(errorCode = "rootCancelled")
+            if (!runCatching { isUnlocked() }.getOrDefault(false)) return ShellConnection(errorCode = "rootPluginRequired")
+            synchronized(guard) {
+                channel?.close()
+                channel = null
+            }
+            val command = commandProvider()
+            val process = try {
+                spawn(command)
+            } catch (_: Exception) {
+                return ShellConnection(errorCode = "rootStartFailed")
+            }
+            candidate = ShellLink.root(process, initialProbeTimeoutMs)
+            val probed = try {
+                candidate.probe()
+            } catch (e: IOException) {
+                return ShellConnection(
+                    errorCode = when (e.message) {
+                        "rootTimeout" -> "rootTimeout"
+                        "rootCancelled" -> "rootCancelled"
+                        else -> "rootStartFailed"
+                    },
+                )
+            }
+            if (!probed || candidate.uid != 0) {
+                return ShellConnection(errorCode = "identityChanged")
+            }
+            if (!runCatching { isUnlocked() }.getOrDefault(false)) {
+                return ShellConnection(errorCode = "rootPluginRequired")
+            }
+            synchronized(guard) {
+                if (!valid(ticket) || !wanted()) return ShellConnection(errorCode = "rootCancelled")
+                channel = candidate
+                published = true
+            }
+            ShellConnection(candidate)
+        } catch (_: Exception) {
+            ShellConnection(errorCode = "connectFailed")
+        } finally {
+            if (!published) candidate?.close()
+            synchronized(guard) {
+                busy = false
+                starting = false
+            }
+            onChanged()
+        }
+    }
+
+    fun disconnect() {
+        val old = synchronized(guard) {
+            ++generation
+            channel.also { channel = null }
+        }
+        old?.close()
+        onChanged()
+    }
+
+    private fun valid(ticket: Long): Boolean = synchronized(guard) { generation == ticket }
+
+    companion object {
+        const val INITIAL_PROBE_TIMEOUT_MS = 30_000L
     }
 }

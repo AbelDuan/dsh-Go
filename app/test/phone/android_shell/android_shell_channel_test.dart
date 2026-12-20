@@ -31,13 +31,19 @@ void main() {
     expect(status.limits['maxCommandBytes'], 2048);
   });
 
-  test('the root backend is accepted and reported as such', () {
-    final status = AndroidShellStatus.fromMap({
-      ...shellStatus(enabled: true, backend: 'root', ready: true, uid: 0, reasonCode: null),
+  test('root backend parses; Root is unavailable unless the native side reports it', () {
+    final legacy = AndroidShellStatus.fromMap({...shellStatus(), 'backend': 'root'});
+    expect(legacy.supported, isTrue);
+    expect(legacy.backend, AndroidShellBackend.root);
+    expect(legacy.root.available, isFalse);
+    final unlocked = AndroidShellStatus.fromMap({
+      ...shellStatus(backend: 'root'),
+      'rootUnlocked': true,
+      'root': {'available': true, 'connected': true, 'starting': false},
     });
-    expect(status.supported, isTrue);
-    expect(status.backend, AndroidShellBackend.root);
-    expect(status.uid, 0);
+    expect(unlocked.root.available, isTrue);
+    expect(unlocked.root.connected, isTrue);
+    expect(unlocked.root.starting, isFalse);
   });
 
   test('absent, malformed or unknown protocols fail closed without fallback', () {
@@ -45,7 +51,7 @@ void main() {
       {},
       {...shellStatus(), 'v': 2},
       {...shellStatus(), 'v': 1.0},
-      {...shellStatus(), 'backend': 'su'},
+      {...shellStatus(), 'backend': 'unknown'},
       {...shellStatus(), 'enabled': 1},
       {...shellStatus(), 'ready': 'yes'},
     ]) {
