@@ -23,10 +23,10 @@
 > release，**相同就什么都不做**（连 sync 都不用跑）；出现新版本号才按 §2.1 合并出包。
 > 理由：一次几百个提交的合并要花 40 分钟以上，且上游随时还会再推，追 `main` 没有终点。
 
-**本机装机**：`versionCode 12171406` / `versionName 2.1.0`（2026-12-18 10:13:36，含 1.1–1.23 全部修复合并到 2.1.0），
-归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/12171406-210/`。`pm install` Success、`RC=0`，重开 App 启动正常；
+**本机装机**：`versionCode 12202012` / `versionName 2.2.0`（2026-12-20 23:29:13，含 1.1–1.23 全部修复合并到 2.2.0），
+归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/12202012-220/`。`pm install` Success，重开 App 启动正常；
 `files/runtime/rootfs/opt/dsh-go/direct/proot-dns.mjs` 里 `setDefaultAutoSelectFamilyAttemptTimeout(1500)` 在位，`rsh` 仍为 uid 0。
-旧版归档：`12140330-192`、`12130122`。
+旧版归档：`12171406-210`、`12140330-192`、`12130122`。
 
 ---
 
@@ -381,7 +381,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
-| 2026-12-20 | `c6b58d34`（v2.2.0） | 合并提交 `51631046e540778f992281d148da20fde9b29d1d`（双父：custom `983c63ca` + upstream main `c6b58d34`）。双方都改过的 blob 26 个：冲突 8 个——`PhoneAndroidShell.kt` 取上游 + 重放 `wakesWhileLocked`/`autoApprove`（上游新 `validUid` + `grantName` 照取）；其余 7 个取上游（`PhonePlugin`、`AndroidShellController`、`ShellRootBackend`（add/add）、`ShellProtocolTest`、`android_shell_channel.dart`、`android_shell_page.dart`、`android_shell_channel_test.dart`），上游 v2.2.0 已带 plugin-gated root shell 后端（`RootAccessGate`/`host-root`），取代 fork 的无门控 su 实现；fork 的 `RootRelay.kt` 保留；18 个 clean 三方合并（l10n 13 文件含 dockTasks 全保留、`app.dart`、`chat_screen.dart`、`PhoneControl`、`ShellProtocol`、`PhoneAndroidShellTest`）。`upstream-version.txt` → `12202012`。FORK-CHECK 39 项全 PASS。构建 run `50640917653` 成功（APK 287,692,729 B，sha256 `c9d140f7…420716`，已验签 CN=dsh-go）。 |
+| 2026-12-20 | `c6b58d34`（v2.2.0） | 合并提交 `51631046e540778f992281d148da20fde9b29d1d`（双父：custom `983c63ca` + upstream main `c6b58d34`）。双方都改过的 blob 26 个：冲突 8 个——`PhoneAndroidShell.kt` 取上游 + 重放 `wakesWhileLocked`/`autoApprove`（上游新 `validUid` + `grantName` 照取）；其余 7 个取上游（`PhonePlugin`、`AndroidShellController`、`ShellRootBackend`（add/add）、`ShellProtocolTest`、`android_shell_channel.dart`、`android_shell_page.dart`、`android_shell_channel_test.dart`），上游 v2.2.0 已带 plugin-gated root shell 后端（`RootAccessGate`/`host-root`），取代 fork 的无门控 su 实现；fork 的 `RootRelay.kt` 保留；18 个 clean 三方合并（l10n 13 文件含 dockTasks 全保留、`app.dart`、`chat_screen.dart`、`PhoneControl`、`ShellProtocol`、`PhoneAndroidShellTest`）。`upstream-version.txt` → `12202012`。FORK-CHECK 39 项全 PASS。构建 run `50640917653` 成功（APK 287,692,729 B，sha256 `c9d140f7…420716`，已验签 CN=dsh-go）。2026-12-20 23:29:13 装机 `12202012` / `2.2.0`：`pm install` Success，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 1500 在位。 |
 | 2026-12-18 | `9238e7d82`（v2.1.0） | 合并提交 `b28c1ea7c`。双方都改过的 blob 10 个：8 个 clean 三方合并（PetOverlay / app.dart / rtbuild.py / l10n en+zh 五件）；冲突 2 个：`chat_screen.dart` 取上游 + `TasksDockSlot`，`chat_dock.dart` 取上游 import + 本 fork 的 state import 与任务条。l10n 按 §2.12 取上游并把 `dockTasks*` 重放到 6 个 locale（新增 `tasks_bar_{es,ja,ko,ru}.arb` 与对应译文），并修好 gen 抽象类里被注释吞掉的 7 个声明。`FORK-CHECK.sh` 的 `startServer` 预期从 1 改为 2（定义+调用）。`upstream-version.txt` → `12171406`。构建 run `50204721247` 成功（APK 286,609,966 B，sha256 `d1b9fc88…21a4bb`，已验签 CN=dsh-go）。2026-12-18 10:13:36 装机 `12171406` / `2.1.0`：`pm install` Success、`RC=0`，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 里 1500 在位。 |
 | 2026-12-11 | `4fe7b2d28`（54 提交，`v1.8.2`） | 合并提交 `580894ce8`。冲突 1 处：`PhoneCore.kt`（上游每轮重写；**该文件是 CRLF**，字面量替换会 miss，得用正则补 `{ env.policies().alwaysAllowEnabled }`）；`chat_screen.dart` 与 l10n 五件按 §2.12/13 从上游重建；上游删了 `docs/design/phone-overlay.md`，接受删除。同一次提交里给任务条加了「跑完没看」（`finished`）。12-12 00:18 装机 `12112358` / 1.8.2 |
 | 2026-12-10 | `ffc7dfa8c`（13 提交，`v1.8.1`） | 合并提交 `0b232cb8d`，**无冲突**（上游这轮只动伙伴小屋/鲸屿/媒体，没碰 phone 层）；合并后复核 16 条不变量全在。首次构建撞 Maven Central **429**，重跑通过；17:49 装机 `12101720` / 1.8.1 |
