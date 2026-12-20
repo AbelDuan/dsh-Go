@@ -5,12 +5,12 @@
 本仓库只做一件事：**在上游之上叠一组本机（Xiaomi 折叠屏 2608BPX34C / Android 17 / HyperOS 4）的修复**，
 并且让上游更新时可以合并，而不是重新打补丁。
 
-| 分支 | 内容 | 当前（2026-12-18 核对） |
+| 分支 | 内容 | 当前（2026-12-20 核对） |
 | --- | --- | --- |
-| `main` | 上游镜像，只同步，不放任何本地修改 | `9238e7d82`（= 上游 `main`）|
-| `custom` | 默认分支 = `main` + 本 fork 的修复 | `8bcde08fc`（§1.1–§1.23；已合并 v2.1.0）|
+| `main` | 上游镜像，只同步，不放任何本地修改 | `c6b58d34`（= 上游 `main`，v2.2.0）|
+| `custom` | 默认分支 = `main` + 本 fork 的修复 | 合并提交 `51631046e540778f992281d148da20fde9b29d1d`（§1.1–§1.23；已合并 v2.2.0）|
 
-**上游状态（2026-12-18 核对）**：已合并上游 **v2.1.0**（`main` `9238e7d82`，合并提交 `b28c1ea7c`），`compare/main...custom` = ahead 110 / behind 0。版本号按上游 `2.1.0+12171406` 固定。
+**上游状态（2026-12-20 核对）**：已合并上游 **v2.2.0**（`main` `c6b58d34`，合并提交 `51631046`），`compare/main...custom` = ahead 116 / behind 0。版本号按上游 `2.2.0+12202012` 固定。
 
 > **硬规则（用户 2026-11-26）**：**动任何代码之前先查上游**。先
 > `GET /repos/AbelDuan/dsh-Go/compare/<upstream-main>...<custom>` 看 `behind_by`，
@@ -218,8 +218,10 @@ git push origin custom
 14. **`AndroidManifest.xml` / `MainActivity.kt`（§1.17）**：`io.flutter.embedding.android.RenderMode=texture`
     那条 meta-data 是白屏修复的全部；上游若重写 activity 段会把它冲掉。`applyRefreshRate()` 整段上游改过两次
     （先加 `WeakReference` 缓存、再加 `cachedMaxMode`），冲突时取上游那份、只把「找 SurfaceView」换成「找 TextureView」。
-15. **`phone/PhoneAndroidShell.kt`（§1.18）**：和 `PhoneCore.kt` 一样是每轮热文件。冲突时取上游，重放两处：
-    `WAKING` 白名单 + `wakesWhileLocked()`，以及 `run()` 里的 `val waking = …` / `if (locked() && !waking)` / `live()` 共用判断。
+15. **`phone/PhoneAndroidShell.kt`（§1.18）**：和 `PhoneCore.kt` 一样是每轮热文件。冲突时取上游，重放三处：
+    `WAKING` 白名单 + `wakesWhileLocked()`，`run()` 里的 `val waking = …` / `if (locked() && !waking)` / `live()` 共用判断，
+    以及 `autoApprove()` 参数与 `else if (autoApprove() || tasks.hasGrant(null, grantName))`（v2.2.0 上游已改为
+    `ShellProtocol.validUid` + 按 backend/uid 的 `grantName`，取上游这两行，只叠 `autoApprove() ||`）。
 16. **`phone/PhoneA11yService.kt` 的熄屏 receiver（§1.19 §1.21）**：上游那份是
     `if (intent.action == ACTION_SCREEN_OFF) stopAll("屏幕关闭了", SCREEN_OFF)`，必须改成只
     `invalidateOverlayWindowContext()`；同一文件还要保住 `computeImmersive` / `invalidateOverlayWindowContext`
@@ -235,6 +237,10 @@ git push origin custom
     上游没有，建 tree 时要带。
 21. **合并后一律跑 `bash FORK-CHECK.sh`**（39 项，§1.1–§1.23 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修，
     并且**把新增的判定串补进 `FORK-CHECK.sh`**——它和这份文档是同一套事实的两个面。
+22. **root shell 后端（v2.2.0 起）**：`phone/shell/ShellRootBackend.kt`、`AndroidShellController.kt`、`PhonePlugin.kt`、
+    `ShellProtocol.kt`、`android_shell_channel.dart`、`android_shell_page.dart` 与对应测试全部取上游——上游已有
+    plugin-gated（`RootAccessGate` / `host-root`）的 root 后端，取代 fork 此前的无门控 su 实现。fork 自己的
+    `phone/shell/RootRelay.kt`（§1.23）保留，两者并存；`PhonePlugin` 的 root 允许列表上游已自带。
 
 ### 2.0 版本号与包名：与上游发布版逐位一致
 
@@ -244,8 +250,8 @@ git push origin custom
 - **versionCode**：上游规则是「构建分钟」= `(year-2026)*1e8 + MMDDhhmm`（`tooling/build_number.py`，
   `build.gradle.kts` 里 `flutter.versionCode.takeIf { it > 1 } ?: buildMinuteVersionCode()`）。
   我们每次构建都比上游晚 → 号必然更大 → **App 内「检查更新」永远认为已是最新**，看不出上游发版。
-- **对策**：`tooling/upstream-version.txt` 只放一行数字 = 当前基线 release 的 versionCode（现在 `12110132`，
-  来自上游 `update.json` 的 `"version": "1.8.2+12110132"`）。CI 构建时用它作 `--build-number`，
+- **对策**：`tooling/upstream-version.txt` 只放一行数字 = 当前基线 release 的 versionCode（现在 `12202012`，
+  来自上游 `update.json` 的 `"version": "2.2.0+12202012"`）。CI 构建时用它作 `--build-number`，
   于是装机版本逐位等于上游发布版。**每次合并上游后要更新这个数字**，否则版本停在上一个基线。
 - 上游发新版后：它的 versionCode 更大 → App 会提示更新 → 那就是「该合并了」的信号。
 
@@ -375,6 +381,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
+| 2026-12-20 | `c6b58d34`（v2.2.0） | 合并提交 `51631046e540778f992281d148da20fde9b29d1d`（双父：custom `983c63ca` + upstream main `c6b58d34`）。双方都改过的 blob 26 个：冲突 8 个——`PhoneAndroidShell.kt` 取上游 + 重放 `wakesWhileLocked`/`autoApprove`（上游新 `validUid` + `grantName` 照取）；其余 7 个取上游（`PhonePlugin`、`AndroidShellController`、`ShellRootBackend`（add/add）、`ShellProtocolTest`、`android_shell_channel.dart`、`android_shell_page.dart`、`android_shell_channel_test.dart`），上游 v2.2.0 已带 plugin-gated root shell 后端（`RootAccessGate`/`host-root`），取代 fork 的无门控 su 实现；fork 的 `RootRelay.kt` 保留；18 个 clean 三方合并（l10n 13 文件含 dockTasks 全保留、`app.dart`、`chat_screen.dart`、`PhoneControl`、`ShellProtocol`、`PhoneAndroidShellTest`）。`upstream-version.txt` → `12202012`。FORK-CHECK 39 项全 PASS。构建 run `50640917653` 成功（APK 287,692,729 B，sha256 `c9d140f7…420716`，已验签 CN=dsh-go）。 |
 | 2026-12-18 | `9238e7d82`（v2.1.0） | 合并提交 `b28c1ea7c`。双方都改过的 blob 10 个：8 个 clean 三方合并（PetOverlay / app.dart / rtbuild.py / l10n en+zh 五件）；冲突 2 个：`chat_screen.dart` 取上游 + `TasksDockSlot`，`chat_dock.dart` 取上游 import + 本 fork 的 state import 与任务条。l10n 按 §2.12 取上游并把 `dockTasks*` 重放到 6 个 locale（新增 `tasks_bar_{es,ja,ko,ru}.arb` 与对应译文），并修好 gen 抽象类里被注释吞掉的 7 个声明。`FORK-CHECK.sh` 的 `startServer` 预期从 1 改为 2（定义+调用）。`upstream-version.txt` → `12171406`。构建 run `50204721247` 成功（APK 286,609,966 B，sha256 `d1b9fc88…21a4bb`，已验签 CN=dsh-go）。2026-12-18 10:13:36 装机 `12171406` / `2.1.0`：`pm install` Success、`RC=0`，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 里 1500 在位。 |
 | 2026-12-11 | `4fe7b2d28`（54 提交，`v1.8.2`） | 合并提交 `580894ce8`。冲突 1 处：`PhoneCore.kt`（上游每轮重写；**该文件是 CRLF**，字面量替换会 miss，得用正则补 `{ env.policies().alwaysAllowEnabled }`）；`chat_screen.dart` 与 l10n 五件按 §2.12/13 从上游重建；上游删了 `docs/design/phone-overlay.md`，接受删除。同一次提交里给任务条加了「跑完没看」（`finished`）。12-12 00:18 装机 `12112358` / 1.8.2 |
 | 2026-12-10 | `ffc7dfa8c`（13 提交，`v1.8.1`） | 合并提交 `0b232cb8d`，**无冲突**（上游这轮只动伙伴小屋/鲸屿/媒体，没碰 phone 层）；合并后复核 16 条不变量全在。首次构建撞 Maven Central **429**，重跑通过；17:49 装机 `12101720` / 1.8.1 |
