@@ -23,10 +23,10 @@
 > release，**相同就什么都不做**（连 sync 都不用跑）；出现新版本号才按 §2.1 合并出包。
 > 理由：一次几百个提交的合并要花 40 分钟以上，且上游随时还会再推，追 `main` 没有终点。
 
-**本机装机**：`versionCode 12202012` / `versionName 2.2.0`（2026-12-20 23:29:13，含 1.1–1.23 全部修复合并到 2.2.0），
-归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/12202012-220/`。`pm install` Success，重开 App 启动正常；
+**本机装机**：`versionCode 12231812` / `versionName 2.3.3`（2026-12-23 20:02:46，含 1.1–1.23 全部修复合并到 2.3.3），
+归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/12231812-233/`。`pm install` Success，重开 App 启动正常；
 `files/runtime/rootfs/opt/dsh-go/direct/proot-dns.mjs` 里 `setDefaultAutoSelectFamilyAttemptTimeout(1500)` 在位，`rsh` 仍为 uid 0。
-旧版归档：`12171406-210`、`12140330-192`、`12130122`。
+旧版归档：`12231113-232`（2.3.2，已建未装，被 2.3.3 取代）、`12202012-220`、`12171406-210`、`12140330-192`、`12130122`。
 
 ---
 
@@ -388,7 +388,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
-| 2026-12-23（2.3.3） | `da15c4d81b`（v2.3.3） | CI 自动同步（Sync upstream into custom）10:30 UTC 把 upstream main `da15c4d8` 合进 custom，合并提交 `6c7301b8c4`（无冲突）；`upstream-version.txt` → `12231812`（`12a93cae1b`）。上游仓库 `ccch1mneyyy/dsh-Go` 随后 404（账号/仓库不可见），版本码按发布提交时间推定。构建 run `51321349626` 成功（APK 288,542,608 B，sha256 `092fc062…cd8243`，已验签 CN=dsh-go）。 |
+| 2026-12-23（2.3.3） | `da15c4d81b`（v2.3.3） | CI 自动同步（Sync upstream into custom）10:30 UTC 把 upstream main `da15c4d8` 合进 custom，合并提交 `6c7301b8c4`（无冲突）；`upstream-version.txt` → `12231812`（`12a93cae1b`）。上游仓库 `ccch1mneyyy/dsh-Go` 随后 404（账号/仓库不可见），版本码按发布提交时间推定。构建 run `51321349626` 成功（APK 288,542,608 B，sha256 `092fc062…cd8243`，已验签 CN=dsh-go）。2026-12-23 20:02:46 装机 `12231812` / `2.3.3`：`pm install` Success，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 1500 在位。 |
 | 2026-12-23 | `3ceb5a92`（v2.3.2） | 合并提交 `96a5a1eff86d4972ad75be7413e638c67d435d33`（双父：custom `55ab6ad` + upstream main `3ceb5a92`）。上游自 12-21 起 10 个提交 / 460 个 blob 变化（新增 skydive / companion talk / desktop-mac；`windows_channel.dart` 删除）。双方都改过的 blob 19 个：4 个冲突手工解决（`app.dart`、`EdgeBeamModel.kt`、`EdgeBeamModelTest.kt`、`PetOverlay.kt`，见 §2 第 23 条），15 个自动三方合并（`AndroidManifest.xml`、`EdgeBeam.kt`、13 个 l10n 文件，`dockTasks*` 全保留）。`upstream-version.txt` → `12231113`。FORK-CHECK 39 项全 PASS（两处大文件读取经重试核对）。构建：12-22 的 51034894216 与 12-23 的 51298075586 都失败在 `:app:packageArm64Release`（`IncrementalSplitterRunnable`，日志无 cause）；给 CI build.yml 临时加 `-v`（verbose → `--full-stacktrace --info -Pverbose=true`）重跑 `51305875611` **成功**（APK 288,528,716 B，sha256 `dc297e22…4fb864e`，已验签 CN=dsh-go），随后已还原 build.yml。 |
 | 2026-12-20 | `c6b58d34`（v2.2.0） | 合并提交 `51631046e540778f992281d148da20fde9b29d1d`（双父：custom `983c63ca` + upstream main `c6b58d34`）。双方都改过的 blob 26 个：冲突 8 个——`PhoneAndroidShell.kt` 取上游 + 重放 `wakesWhileLocked`/`autoApprove`（上游新 `validUid` + `grantName` 照取）；其余 7 个取上游（`PhonePlugin`、`AndroidShellController`、`ShellRootBackend`（add/add）、`ShellProtocolTest`、`android_shell_channel.dart`、`android_shell_page.dart`、`android_shell_channel_test.dart`），上游 v2.2.0 已带 plugin-gated root shell 后端（`RootAccessGate`/`host-root`），取代 fork 的无门控 su 实现；fork 的 `RootRelay.kt` 保留；18 个 clean 三方合并（l10n 13 文件含 dockTasks 全保留、`app.dart`、`chat_screen.dart`、`PhoneControl`、`ShellProtocol`、`PhoneAndroidShellTest`）。`upstream-version.txt` → `12202012`。FORK-CHECK 39 项全 PASS。构建 run `50640917653` 成功（APK 287,692,729 B，sha256 `c9d140f7…420716`，已验签 CN=dsh-go）。2026-12-20 23:29:13 装机 `12202012` / `2.2.0`：`pm install` Success，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 1500 在位。 |
 | 2026-12-18 | `9238e7d82`（v2.1.0） | 合并提交 `b28c1ea7c`。双方都改过的 blob 10 个：8 个 clean 三方合并（PetOverlay / app.dart / rtbuild.py / l10n en+zh 五件）；冲突 2 个：`chat_screen.dart` 取上游 + `TasksDockSlot`，`chat_dock.dart` 取上游 import + 本 fork 的 state import 与任务条。l10n 按 §2.12 取上游并把 `dockTasks*` 重放到 6 个 locale（新增 `tasks_bar_{es,ja,ko,ru}.arb` 与对应译文），并修好 gen 抽象类里被注释吞掉的 7 个声明。`FORK-CHECK.sh` 的 `startServer` 预期从 1 改为 2（定义+调用）。`upstream-version.txt` → `12171406`。构建 run `50204721247` 成功（APK 286,609,966 B，sha256 `d1b9fc88…21a4bb`，已验签 CN=dsh-go）。2026-12-18 10:13:36 装机 `12171406` / `2.1.0`：`pm install` Success、`RC=0`，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 里 1500 在位。 |
