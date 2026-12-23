@@ -5,12 +5,12 @@
 本仓库只做一件事：**在上游之上叠一组本机（Xiaomi 折叠屏 2608BPX34C / Android 17 / HyperOS 4）的修复**，
 并且让上游更新时可以合并，而不是重新打补丁。
 
-| 分支 | 内容 | 当前（2026-12-23 核对） |
+| 分支 | 内容 | 当前（2026-12-23 20:00 核对） |
 | --- | --- | --- |
-| `main` | 上游镜像，只同步，不放任何本地修改 | `3ceb5a9250`（= 上游 `main`，v2.3.2）|
-| `custom` | 默认分支 = `main` + 本 fork 的修复 | 合并提交 `96a5a1eff86d4972ad75be7413e638c67d435d33`（§1.1–§1.23；已合并 v2.3.2）|
+| `main` | 上游镜像，只同步，不放任何本地修改 | `da15c4d81b`（= 上游 `main`，v2.3.3）|
+| `custom` | 默认分支 = `main` + 本 fork 的修复 | 合并提交 `6c7301b8c4`（§1.1–§1.23；已合并 v2.3.3），收尾 `12a93cae1b` |
 
-**上游状态（2026-12-23 核对）**：已合并上游 **v2.3.2**（`main` `3ceb5a92`，合并提交 `96a5a1ef`），`compare/main...custom` = ahead 121 / behind 0。版本号按上游 `2.3.2+12231113` 固定。
+**上游状态（2026-12-23 20:00 核对）**：已合并上游 **v2.3.3**（`main` `da15c4d81b`，CI 自动合并 `6c7301b8c4`），`compare/main...custom` = behind 0。版本号按 `2.3.3+12231812` 固定（上游仓库 `ccch1mneyyy/dsh-Go` 在合并后 404，`update.json` 取不到；`12231812` 按 2.3.3 发布提交时间 `10:12:33Z`＝18:12 CST 推定）。
 
 > **硬规则（用户 2026-11-26）**：**动任何代码之前先查上游**。先
 > `GET /repos/AbelDuan/dsh-Go/compare/<upstream-main>...<custom>` 看 `behind_by`，
@@ -257,8 +257,8 @@ git push origin custom
 - **versionCode**：上游规则是「构建分钟」= `(year-2026)*1e8 + MMDDhhmm`（`tooling/build_number.py`，
   `build.gradle.kts` 里 `flutter.versionCode.takeIf { it > 1 } ?: buildMinuteVersionCode()`）。
   我们每次构建都比上游晚 → 号必然更大 → **App 内「检查更新」永远认为已是最新**，看不出上游发版。
-- **对策**：`tooling/upstream-version.txt` 只放一行数字 = 当前基线 release 的 versionCode（现在 `12231113`，
-  来自上游 `update.json` 的 `"version": "2.3.2+12231113"`）。CI 构建时用它作 `--build-number`，
+- **对策**：`tooling/upstream-version.txt` 只放一行数字 = 当前基线 release 的 versionCode（现在 `12231812`；
+  上游 2.3.2 的 `update.json` 是 `"2.3.2+12231113"`，2.3.3 时上游仓库 404 取不到，按发布提交时间 18:12 CST 推定）。CI 构建时用它作 `--build-number`，
   于是装机版本逐位等于上游发布版。**每次合并上游后要更新这个数字**，否则版本停在上一个基线。
 - 上游发新版后：它的 versionCode 更大 → App 会提示更新 → 那就是「该合并了」的信号。
 
@@ -388,6 +388,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
+| 2026-12-23（2.3.3） | `da15c4d81b`（v2.3.3） | CI 自动同步（Sync upstream into custom）10:30 UTC 把 upstream main `da15c4d8` 合进 custom，合并提交 `6c7301b8c4`（无冲突）；`upstream-version.txt` → `12231812`（`12a93cae1b`）。上游仓库 `ccch1mneyyy/dsh-Go` 随后 404（账号/仓库不可见），版本码按发布提交时间推定。构建 run `51321349626` 成功（APK 288,542,608 B，sha256 `092fc062…cd8243`，已验签 CN=dsh-go）。 |
 | 2026-12-23 | `3ceb5a92`（v2.3.2） | 合并提交 `96a5a1eff86d4972ad75be7413e638c67d435d33`（双父：custom `55ab6ad` + upstream main `3ceb5a92`）。上游自 12-21 起 10 个提交 / 460 个 blob 变化（新增 skydive / companion talk / desktop-mac；`windows_channel.dart` 删除）。双方都改过的 blob 19 个：4 个冲突手工解决（`app.dart`、`EdgeBeamModel.kt`、`EdgeBeamModelTest.kt`、`PetOverlay.kt`，见 §2 第 23 条），15 个自动三方合并（`AndroidManifest.xml`、`EdgeBeam.kt`、13 个 l10n 文件，`dockTasks*` 全保留）。`upstream-version.txt` → `12231113`。FORK-CHECK 39 项全 PASS（两处大文件读取经重试核对）。构建：12-22 的 51034894216 与 12-23 的 51298075586 都失败在 `:app:packageArm64Release`（`IncrementalSplitterRunnable`，日志无 cause）；给 CI build.yml 临时加 `-v`（verbose → `--full-stacktrace --info -Pverbose=true`）重跑 `51305875611` **成功**（APK 288,528,716 B，sha256 `dc297e22…4fb864e`，已验签 CN=dsh-go），随后已还原 build.yml。 |
 | 2026-12-20 | `c6b58d34`（v2.2.0） | 合并提交 `51631046e540778f992281d148da20fde9b29d1d`（双父：custom `983c63ca` + upstream main `c6b58d34`）。双方都改过的 blob 26 个：冲突 8 个——`PhoneAndroidShell.kt` 取上游 + 重放 `wakesWhileLocked`/`autoApprove`（上游新 `validUid` + `grantName` 照取）；其余 7 个取上游（`PhonePlugin`、`AndroidShellController`、`ShellRootBackend`（add/add）、`ShellProtocolTest`、`android_shell_channel.dart`、`android_shell_page.dart`、`android_shell_channel_test.dart`），上游 v2.2.0 已带 plugin-gated root shell 后端（`RootAccessGate`/`host-root`），取代 fork 的无门控 su 实现；fork 的 `RootRelay.kt` 保留；18 个 clean 三方合并（l10n 13 文件含 dockTasks 全保留、`app.dart`、`chat_screen.dart`、`PhoneControl`、`ShellProtocol`、`PhoneAndroidShellTest`）。`upstream-version.txt` → `12202012`。FORK-CHECK 39 项全 PASS。构建 run `50640917653` 成功（APK 287,692,729 B，sha256 `c9d140f7…420716`，已验签 CN=dsh-go）。2026-12-20 23:29:13 装机 `12202012` / `2.2.0`：`pm install` Success，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 1500 在位。 |
 | 2026-12-18 | `9238e7d82`（v2.1.0） | 合并提交 `b28c1ea7c`。双方都改过的 blob 10 个：8 个 clean 三方合并（PetOverlay / app.dart / rtbuild.py / l10n en+zh 五件）；冲突 2 个：`chat_screen.dart` 取上游 + `TasksDockSlot`，`chat_dock.dart` 取上游 import + 本 fork 的 state import 与任务条。l10n 按 §2.12 取上游并把 `dockTasks*` 重放到 6 个 locale（新增 `tasks_bar_{es,ja,ko,ru}.arb` 与对应译文），并修好 gen 抽象类里被注释吞掉的 7 个声明。`FORK-CHECK.sh` 的 `startServer` 预期从 1 改为 2（定义+调用）。`upstream-version.txt` → `12171406`。构建 run `50204721247` 成功（APK 286,609,966 B，sha256 `d1b9fc88…21a4bb`，已验签 CN=dsh-go）。2026-12-18 10:13:36 装机 `12171406` / `2.1.0`：`pm install` Success、`RC=0`，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 里 1500 在位。 |
