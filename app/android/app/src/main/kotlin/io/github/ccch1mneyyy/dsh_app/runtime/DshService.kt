@@ -53,7 +53,6 @@ class DshService : Service() {
         when (intent?.action) {
             ACTION_INSTALL -> if (!controller.rootMaintenanceBlocksRuntime()) {
                 protection.detach(this)
-                controller.clearServiceRecovery()
                 // First unpack or an upgrade: keep the process (and the CPU) up until it is done.
                 ensureChannel(this)
                 installUpgrade = intent.getBooleanExtra("upgrade", false)
@@ -136,7 +135,7 @@ class DshService : Service() {
                 wakeLockGate.update(true)
                 registerNetworkCallback(controller)
                 logBackgroundPolicy(controller)
-                if (!controller.startProcess()) {
+                if (!controller.startFromService()) {
                     protection.detach(this)
                     running = false
                     wakeLockGate.releaseNow()
@@ -153,7 +152,7 @@ class DshService : Service() {
 
     override fun onDestroy() {
         if (activeService === this) activeService = null
-        protection.detach(this)
+        protection.detach(this, engineStillRunning = RuntimeController.peekPhase() == RuntimeController.Phase.RUNNING)
         running = false
         installSink?.let { RuntimeController.get(this).removeSink(it) }
         installSink = null
