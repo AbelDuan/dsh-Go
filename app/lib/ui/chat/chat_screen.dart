@@ -75,6 +75,7 @@ import '../../state/voice_state.dart';
 import '../../state/workspace_state.dart' show recentWorkspaceFilesProvider;
 import '../../state/workspaces_state.dart' show selectedWorkspaceProvider, workspaceTitle;
 import '../../usage/usage_stats.dart';
+import '../common/app_messenger.dart' show ClearOfNotices;
 import '../common/brief_notice.dart';
 import '../common/expandable_toolbar.dart';
 import '../common/fluid_bits.dart';
@@ -3096,7 +3097,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
   Widget? _composerPills(String? sessionId, {required bool autoApprove, GenerateParams? generate, bool risk = true}) {
     final capsule = generate == null
         ? null
-        : GenerateCapsule(params: generate, onTap: () => _openGenerateSheet(generate), onExit: _exitGenerate);
+        : ClearOfNotices(
+            child: GenerateCapsule(
+              params: generate,
+              onTap: () => _openGenerateSheet(generate),
+              onExit: _exitGenerate,
+            ),
+          );
     Widget? pill;
     if (!risk) {
       // Beside the activity strip ([_stripRisk]).
