@@ -1539,16 +1539,16 @@ internal object PetOverlay {
 
     /**
      * Where the keyboard's top is now, or null when none shows. Read from the accessibility
-     * service's window list (the same source phone control uses for the capsule, so a floating
-     * or split keyboard's top counts). Without the service the keyboard's place is unknown:
-     * window metrics cannot answer it, and `getInsetsIgnoringVisibility(Type.ime())` throws
-     * `IllegalArgumentException` by contract.
+     * service's window list when that service runs (the same source phone control uses for the
+     * capsule, so a floating or split keyboard's top counts), else from this app's window metrics
+     * while one of its own windows has the keyboard. Window metrics must use `getInsets`: the
+     * "ignoring visibility" variant rejects IME by contract and would crash the process.
      */
     private fun refreshIme() {
         val t = now()
         if (t - imeReadAt < IME_REFRESH_MS) return
         imeReadAt = t
-        imeTop = imeTopFromService()
+        imeTop = if (PhoneA11yService.instance != null) imeTopFromService() else imeTopFromMetrics()
     }
 
     private fun imeTopFromService(): Int? {
@@ -1564,6 +1564,14 @@ internal object PetOverlay {
             // The service went away between the two calls: no keyboard known, which is what it now is.
             null
         }
+    }
+
+    private fun imeTopFromMetrics(): Int? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val m = (wm ?: return null).currentWindowMetrics
+        // getInsetsIgnoringVisibility(Type.ime()) throws IllegalArgumentException by contract.
+        val i = m.windowInsets.getInsets(WindowInsets.Type.ime())
+        return if (i.bottom > 0) m.bounds.height() - i.bottom else null
     }
 
     /**

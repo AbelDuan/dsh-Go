@@ -50,8 +50,9 @@ need $A/pet/OverlayPolicy.kt 'val asking = bubble != null || holding' 1 '气泡/
 need $A/pet/OverlayPolicy.kt '"locked"' 1 '锁屏短语'
 need $A/pet/PetOverlay.kt 'marginX = 0' 4 '吸附 marginX=0'
 need $A/pet/PetOverlay.kt 'gap, usableArea()' 1 'liftAsk 用 usableArea'
-need $A/pet/PetOverlay.kt 'getInsetsIgnoringVisibility(WindowInsets.Type.ime())' 0 'IME 不再走 getInsetsIgnoringVisibility（会崩）'
-need $A/pet/PetOverlay.kt 'imeTop = imeTopFromService()' 1 'IME 只从无障碍窗口列表读'
+need $A/pet/PetOverlay.kt 'getInsetsIgnoringVisibility(WindowInsets.Type.ime())' 0 'IME 不调 getInsetsIgnoringVisibility（会崩）'
+need $A/pet/PetOverlay.kt 'val i = m.windowInsets.getInsets(WindowInsets.Type.ime())' 1 'IME 用 getInsets 查询'
+need $A/pet/PetOverlay.kt 'else imeTopFromMetrics()' 1 '无无障碍时用 WindowMetrics 兜底'
 need $A/pet/EdgeSnap.kt 'FLING_PX_PER_S' - '甩动阈值'
 need $A/pet/EdgeSnap.kt 'aboveIme' - '键盘上方'
 echo "== 高 RTT（§1.15）"
