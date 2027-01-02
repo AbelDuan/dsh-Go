@@ -5,12 +5,12 @@
 本仓库只做一件事：**在上游之上叠一组本机（Xiaomi 折叠屏 2608BPX34C / Android 17 / HyperOS 4）的修复**，
 并且让上游更新时可以合并，而不是重新打补丁。
 
-| 分支 | 内容 | 当前（2026-12-29 核对） |
+| 分支 | 内容 | 当前（2027-01-02 核对） |
 | --- | --- | --- |
-| `main` | 上游镜像，只同步，不放任何本地修改 | `8d197d8a9f`（= 上游 `main`，12-27）|
-| `custom` | 默认分支 = `main` + 本 fork 的修复 | `02d3a5a2b8`（§1.1–§1.23；已含上游 main 到 12-27）|
+| `main` | 上游镜像，只同步，不放任何本地修改 | `da529134fc`（= 上游 `main`，01-02 09:32Z）|
+| `custom` | 默认分支 = `main` + 本 fork 的修复 | 合并提交 `ce1cbf997e`（§1.1–§1.23；已合并 v2.4.0），收尾 `dffcd9d2f3` / `18188c23d3` / `7fa3df4a1d` |
 
-**上游状态（2026-12-29 核对）**：上游最新 **release 仍是 v2.3.3**（`update.json` `2.3.3+12231739`，12-23 发布）；`main` 到 12-27 `8d197d8a9f`，CI 12-28 11:57 已自动同步进 custom（`02d3a5a2b8`），`compare/main...custom` = behind 0 / ahead 129。**没有新版本，未触发新同步**。12-23 上游曾 404，当时版本码按发布提交时间推定为 12231812；12-29 上游恢复后看到官方 2.3.3 是 `12231739`，已把 `upstream-version.txt` 更正为 `12231739`（本机装的仍是 12-23 构建的 12231812）。
+**上游状态（2027-01-02 核对）**：最新 **release v2.4.0**（2027-01-01 15:49Z，`update.json` `2.4.0+101012312`）；上游 `main` 到 01-02 09:32Z `da529134fc`（v2.4.0 之后又 5 个提交）。CI 自动同步 12-31 与 01-01 两次都失败（19 个冲突文件），手工合并 `ce1cbf997e`、版本码固定 `101012312`（`dffcd9d2f3`），`compare/main...custom` = behind 0。合并后构建：先修 build.yml 的 composer_strip 断言（上游重写后 0 个 `AnimatedSwitcher`）、把 termux 源里下架的 proot 跟到 `5.1.107.107`（`18188c23d3`）、修 8 处合并解冲突的换行/智能转换（`7fa3df4a1d`）；run `53286246895`（第 2 次尝试，首次卡在已知偶发的 `:app:packageArm64Release`）成功：APK 290,557,240 B，sha256 `df98455b…cea6d58`，已验签 CN=dsh-go。
 
 > **硬规则（用户 2026-11-26）**：**动任何代码之前先查上游**。先
 > `GET /repos/AbelDuan/dsh-Go/compare/<upstream-main>...<custom>` 看 `behind_by`，
@@ -187,7 +187,7 @@ git push origin custom
    `PetOverlay` 的 `refreshIme()` / `clearOfIme()` / `usableArea()` / `onObstaclesChanged()`、
    `EdgeSnap.aboveKeyboard()`+`aboveIme()`。注意键盘高度取自
    `android.view.accessibility.AccessibilityWindowInfo`（**不是** `android.accessibilityservice`，写错就编译不过）。
-8. `composer_strip.dart` 里 `AnimatedSwitcher(` 仍然只有 1 处。
+8. `composer_strip.dart` 里 `AnimatedSwitcher(` 现在 0 处（2.4.0 上游重写状态条，不用 AnimatedSwitcher 了）；FORK-CHECK 与 CI build.yml 都按 0 校验。
 9. `runtime/direct/proot-dns.mjs` 里保留 `net.setDefaultAutoSelectFamilyAttemptTimeout(1500)`（§1.6），
    `runtime/lib/rtbuild.py` 的 `NODE_OPTIONS` 里保留 `--network-family-autoselection-attempt-timeout=1500`。
    上游若重写了这两个文件，按 §1.6 重新加一遍（一行 + 一处环境变量）。
@@ -257,8 +257,8 @@ git push origin custom
 - **versionCode**：上游规则是「构建分钟」= `(year-2026)*1e8 + MMDDhhmm`（`tooling/build_number.py`，
   `build.gradle.kts` 里 `flutter.versionCode.takeIf { it > 1 } ?: buildMinuteVersionCode()`）。
   我们每次构建都比上游晚 → 号必然更大 → **App 内「检查更新」永远认为已是最新**，看不出上游发版。
-- **对策**：`tooling/upstream-version.txt` 只放一行数字 = 当前基线 release 的 versionCode（现在 `12231739`，
-  来自上游 `update.json` 的 `"2.3.3+12231739"`；12-23 上游 404 时曾误推定为 12231812，12-29 更正）。CI 构建时用它作 `--build-number`，
+- **对策**：`tooling/upstream-version.txt` 只放一行数字 = 当前基线 release 的 versionCode（现在 `101012312`，
+  来自上游 `update.json` 的 `"2.4.0+101012312"`）。CI 构建时用它作 `--build-number`，
   于是装机版本逐位等于上游发布版。**每次合并上游后要更新这个数字**，否则版本停在上一个基线。
 - 上游发新版后：它的 versionCode 更大 → App 会提示更新 → 那就是「该合并了」的信号。
 
@@ -292,7 +292,7 @@ git push origin custom
 
 | 分组 | 文件 | 判定串 | 期望 | 说明 |
 |---|---|---|---|---|
-| 状态条 / 光晕（§1.6 §1.12 §1.13） | `app/lib/ui/plugins/native/composer_strip.dart` | `AnimatedSwitcher(` | 1 | composer_strip 只有一个 AnimatedSwitcher |
+| 状态条 / 光晕（§1.6 §1.12 §1.13） | `app/lib/ui/plugins/native/composer_strip.dart` | `AnimatedSwitcher(` | 0 | composer_strip 不再用 AnimatedSwitcher（2.4.0 起） |
 | 状态条 / 光晕（§1.6 §1.12 §1.13） | `$A/phone/a11y/EdgeBeamModel.kt` | `WIDTH_DP = 8.4f` | 1 | beam 宽度 8.4 |
 | 状态条 / 光晕（§1.6 §1.12 §1.13） | `$A/phone/a11y/EdgeBeamModel.kt` | `SQUARE_BELOW_DP = 14f` | 1 | beam 方角 14 |
 | 状态条 / 光晕（§1.6 §1.12 §1.13） | `$A/phone/a11y/EdgeBeamModel.kt` | `rim = 0.63f` | 1 | beam 暗色 rim 0.63 |
@@ -388,6 +388,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
+| 2027-01-02 | `da529134fc`（v2.4.0） | 合并提交 `ce1cbf997e`（双父：custom `3d5368c5` + upstream main `da529134f`，含 v2.4.0 与之后 5 个提交；上游自 12-27 起 13 个提交 / 3941 个 blob 变化）。双方都改过的 blob 37 个：19 个文件有冲突，手工解决——`MainActivity.kt` 上游 `uiFrameRateCompatibility` 接入 TextureView 投票；`PetOverlay.kt` 3 处（保留 `imeTop/imeReadAt` + 用上游 `menuMode`/`pixelBody`；`dockedRest` 保留 `marginX = 0` 与 `clearOfIme`；`liftAsk(top)` 用 `usableArea()`）；`PhoneCore.kt` 用上游 Either API 重放 `alwaysAllowEnabled`、锁屏放行 `wakesWhileLocked`；`PhoneTaskSessions.kt` 重放 `reclaimIdleMain`；`PhoneGuest.kt`/`PhoneToolCatalog.kt` 取上游措辞 + 保留「始终允许」；`EdgeBeam.kt` 双方新增并存（`round`/`insetRadii` + cursor）；`PhoneA11yService.kt` 两个 import 都留；`OverlayMachineTest.kt` 上游 3 个新测试 + fork 的 immersive 测试；`app.dart` 取上游 `AppMessenger`/`appOperatingSystem`，两处补回 `NarrowPaneGuard`；`chat_screen.dart` 只留 `TasksDockSlot`（上游把 `ActivityStripSlot` 移到了下面）；`composer_strip.dart`、`docs/design/pets.md` 取上游；6 个 l10n arb + 7 个 gen 按 §2.12 从上游重放 `dockTasks*`。18 个 clean 三方合并。`composer_strip` 上游删光了 `AnimatedSwitcher` → FORK-CHECK/CI 断言 1→0。`upstream-version.txt` → `101012312`。FORK-CHECK 39/39。合并后构建失败 4 次：`53283525160`（build.yml 仍断言 1 个 AnimatedSwitcher）、`53283698034`（termux 把 proot 5.1.107.106 下架 404）、`53284409680`（Kotlin 报 8 处合并换行/智能转换问题）、`53286246895` 首跑卡在偶发 `:app:packageArm64Release`；重跑 `53286246895` 第 2 次成功（APK 290,557,240 B，sha256 `df98455b…cea6d58`，已验签 CN=dsh-go）。 |
 | 2026-12-29 | 无新 release（仍 v2.3.3） | 上游恢复可访问（12-23 曾 404）。确认 latest release = v2.3.3，`update.json` = `2.3.3+12231739`；`main` = `8d197d8a9f` 已由 CI 12-28 自动合入 custom（`02d3a5a2b8`，behind 0 / ahead 129）。把 `upstream-version.txt` 从推定的 12231812 更正为 `12231739`；未改代码、未重新构建。 |
 | 2026-12-23（2.3.3） | `da15c4d81b`（v2.3.3） | CI 自动同步（Sync upstream into custom）10:30 UTC 把 upstream main `da15c4d8` 合进 custom，合并提交 `6c7301b8c4`（无冲突）；`upstream-version.txt` → `12231812`（`12a93cae1b`）。上游仓库 `ccch1mneyyy/dsh-Go` 随后 404（账号/仓库不可见），版本码按发布提交时间推定。构建 run `51321349626` 成功（APK 288,542,608 B，sha256 `092fc062…cd8243`，已验签 CN=dsh-go）。2026-12-23 20:02:46 装机 `12231812` / `2.3.3`：`pm install` Success，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 1500 在位。 |
 | 2026-12-23 | `3ceb5a92`（v2.3.2） | 合并提交 `96a5a1eff86d4972ad75be7413e638c67d435d33`（双父：custom `55ab6ad` + upstream main `3ceb5a92`）。上游自 12-21 起 10 个提交 / 460 个 blob 变化（新增 skydive / companion talk / desktop-mac；`windows_channel.dart` 删除）。双方都改过的 blob 19 个：4 个冲突手工解决（`app.dart`、`EdgeBeamModel.kt`、`EdgeBeamModelTest.kt`、`PetOverlay.kt`，见 §2 第 23 条），15 个自动三方合并（`AndroidManifest.xml`、`EdgeBeam.kt`、13 个 l10n 文件，`dockTasks*` 全保留）。`upstream-version.txt` → `12231113`。FORK-CHECK 39 项全 PASS（两处大文件读取经重试核对）。构建：12-22 的 51034894216 与 12-23 的 51298075586 都失败在 `:app:packageArm64Release`（`IncrementalSplitterRunnable`，日志无 cause）；给 CI build.yml 临时加 `-v`（verbose → `--full-stacktrace --info -Pverbose=true`）重跑 `51305875611` **成功**（APK 288,528,716 B，sha256 `dc297e22…4fb864e`，已验签 CN=dsh-go），随后已还原 build.yml。 |
