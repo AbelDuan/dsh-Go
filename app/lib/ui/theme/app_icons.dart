@@ -70,6 +70,15 @@ abstract final class AppIcons {
   /// 打断:停掉本轮再发。
   static const interrupt = DshGlyphs.stopCircle;
   static const camera = DshGlyphs.camera;
+  static const rotatePhoto = DshGlyphs.arrowClockwise;
+
+  /// 图片上的圈画。
+  static const markUp = DshGlyphs.pencilSimpleLine;
+  static const markCircle = DshGlyphs.circle;
+  static const markArrow = DshGlyphs.arrowUpRight;
+  static const markText = DshGlyphs.textT;
+  static const markUndo = DshGlyphs.arrowCounterClockwise;
+  static const markRedo = DshGlyphs.arrowClockwise;
   static const gallery = DshGlyphs.images;
   static const files = DshGlyphs.folderOpen;
   static const addImage = DshGlyphs.image;
@@ -133,6 +142,7 @@ abstract final class AppIcons {
   static const paste = DshGlyphs.clipboard;
   static const download = DshGlyphs.downloadSimple;
   static const refresh = DshGlyphs.arrowClockwise;
+  static const restoreDefault = DshGlyphs.arrowCounterClockwise;
   static const retry = DshGlyphs.arrowClockwise;
   static const restart = DshGlyphs.arrowCounterClockwise;
   static const search = DshGlyphs.magnifyingGlass;

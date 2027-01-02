@@ -1,4 +1,4 @@
-// The desktop window's left column: where to go, the conversations, and this computer.
+// The desktop window's left column: where to go, the conversations, and the computer in use.
 // Folded to 68 it keeps the icons where they were and lets the words go.
 //
 // ```
@@ -13,11 +13,12 @@
 //     修复登录重复提交      ●
 //     给设置页加深色模式
 //   …
-//   ● 书房电脑               ⚙      ●
-//     2 台设备在线                   ⚙
+//   ▭ 书房电脑   ⌄           ⚙      ▭
+//     这台电脑                       ⚙
 // ```
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:dsh_client/dsh_client.dart' show AgentBackendInfo, AgentLiveSession;
@@ -39,11 +40,14 @@ import '../../ui/remote/channels/agent_route_chip.dart';
 import '../../ui/remote/channels/channel_bits.dart' show agentHasChannels;
 import '../../ui/shell/drawer/drawer_actions.dart' show openDrawerViewOptions;
 import '../../ui/shell/drawer/drawer_filter_bar.dart';
+import '../../ui/shell/drawer/selection_bars.dart';
 import '../../ui/shell/sessions_drawer.dart';
 import '../../ui/theme/app_icons.dart';
 import '../../ui/theme/theme.dart';
+import '../../ui/workspace/workspace_actions.dart';
 import '../../ui/workspace/workspace_switcher.dart';
 import '../this_computer.dart';
+import 'computer_switcher.dart';
 import 'desktop_bits.dart';
 import 'desktop_layout_state.dart';
 import 'desktop_title_bar.dart';
@@ -77,7 +81,7 @@ class DesktopSidebar extends ConsumerWidget {
   final ValueChanged<DesktopSection> onSection;
   final VoidCallback onNewChat;
 
-  /// A conversation was picked in the list, or an agent engine pill was clicked.
+  /// A conversation was picked in the list, an agent engine pill clicked, or another computer picked.
   final VoidCallback onChatShown;
   final VoidCallback onFeatures;
   final VoidCallback onSettings;
@@ -165,6 +169,7 @@ class DesktopSidebar extends ConsumerWidget {
         if (onUpdate != null) _UpdatePill(fold: foldAnim, onTap: onUpdate!),
         _Foot(
           fold: foldAnim,
+          onSwitched: onChatShown,
           onDevices: () => onSection(DesktopSection.devices),
           onFeatures: onFeatures,
           onSettings: onSettings,
@@ -354,55 +359,71 @@ class _Chats extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = context.l10n, theme = Theme.of(context), colors = DshColors.of(context);
     final external = ref.watch(activeAgentBackendProvider) != null;
-    final switcher =
-        ref.watch(workspacesProvider.select((s) => s.ready)) || ref.watch(drawerScopeProvider)?.readOnly == true;
+    final selecting =
+        !external &&
+        ref.watch(drawerSelectionProvider.select((s) => s != null)) &&
+        ref.watch(drawerScopeProvider)?.readOnly != true;
+    final ready = ref.watch(workspacesProvider.select((s) => s.ready));
+    final switcher = ready || (external && hasAgentFolders(ref)) || ref.watch(drawerScopeProvider)?.readOnly == true;
     return Material(
       type: MaterialType.transparency,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          RepaintBoundary(
-            child: DesktopAgentSwitcher(onChatShown: onChatShown, onSignIn: onAgentSignIn),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: DesktopSidebar.edge),
-            child: Row(
-              children: [
-                Expanded(
-                  child: switcher
-                      ? WorkspaceSwitcher(onManage: onManageWorkspaces)
-                      : Padding(
-                          padding: const EdgeInsets.only(left: 20),
-                          child: Text(
-                            l10n.desktopRecent,
-                            style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
-                          ),
-                        ),
-                ),
-                if (!external) ...[
-                  DesktopKey(
-                    icon: AppIcons.more,
-                    tooltip: l10n.shellChatList,
-                    onPressed: () => openDrawerViewOptions(context, ref),
-                  ),
-                  const SizedBox(width: 2),
-                ],
-                DesktopKey(
-                  icon: AppIcons.newChat,
-                  tooltip: '${l10n.commonNewChat}  ${commandKeys('N')}',
-                  onPressed: onNewChat,
-                ),
-              ],
+          if (selecting)
+            const DrawerSelectionHeader(compact: true)
+          else ...[
+            RepaintBoundary(
+              child: DesktopAgentSwitcher(onChatShown: onChatShown, onSignIn: onAgentSignIn),
             ),
-          ),
-          if (!external) ...[
-            const SizedBox(height: 6),
-            const DrawerFilterBar(),
+            Padding(
+              padding: const EdgeInsets.only(right: DesktopSidebar.edge),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: switcher
+                        ? WorkspaceSwitcher(onManage: onManageWorkspaces, onChatShown: onChatShown)
+                        : Padding(
+                            padding: const EdgeInsets.only(left: 20),
+                            child: Text(
+                              l10n.desktopRecent,
+                              style: theme.textTheme.labelMedium?.copyWith(color: colors.textTertiary),
+                            ),
+                          ),
+                  ),
+                  if (ready)
+                    DesktopKey(
+                      icon: AppIcons.newFolder,
+                      tooltip: l10n.remoteWorkspaceAdd,
+                      onPressed: () => addWorkspace(context, entry: WorkspaceEntry.sidebar),
+                    ),
+                  if (!external) ...[
+                    DesktopKey(
+                      icon: AppIcons.more,
+                      tooltip: l10n.shellChatList,
+                      onPressed: () => openDrawerViewOptions(context, ref),
+                    ),
+                    const SizedBox(width: 2),
+                  ],
+                  DesktopKey(
+                    icon: AppIcons.newChat,
+                    tooltip: '${l10n.commonNewChat}  ${commandKeys('N')}',
+                    onPressed: onNewChat,
+                  ),
+                ],
+              ),
+            ),
+            if (!external) ...[const SizedBox(height: 6), const DrawerFilterBar()],
           ],
           const SizedBox(height: 4),
           Expanded(
-            child: ScrollEdgeFade(child: DrawerSessionList(onClose: onChatShown)),
+            key: const ValueKey('desktop-session-list'),
+            child: ScrollEdgeFade(
+              child: DrawerSessionList(onClose: onChatShown, onProjectChat: onNewChat),
+            ),
           ),
+          if (selecting)
+            SizedBox(height: SelectionActionBar.keyHeight + 16, child: SelectionActionBar.forDrawer(context, ref)),
         ],
       ),
     );
@@ -434,7 +455,7 @@ class DesktopAgentSwitcher extends ConsumerWidget {
     );
     if (options.isEmpty) return const SizedBox.shrink();
 
-    final choice = ref.watch(agentBackendChoiceProvider);
+    final choice = ref.watch(agentEngineChoiceProvider);
     final chosen = backends?.where((b) => b.id == choice).firstOrNull;
     final live = TickerMode.valuesOf(context).enabled
         ? ref.watch(agentLiveProvider).value ?? const <AgentLiveSession>[]
@@ -730,54 +751,26 @@ class _UpdatePill extends ConsumerWidget {
   }
 }
 
-/// This computer: whether its host runs and who is connected; opens 设备.
-class _Foot extends ConsumerWidget {
-  const _Foot({required this.fold, required this.onDevices, required this.onFeatures, required this.onSettings});
+/// The computer in use, which opens the switcher, with 全部功能 and settings beside it.
+class _Foot extends StatelessWidget {
+  const _Foot({
+    required this.fold,
+    required this.onSwitched,
+    required this.onDevices,
+    required this.onFeatures,
+    required this.onSettings,
+  });
 
   final Animation<double> fold;
+  final VoidCallback onSwitched;
   final VoidCallback onDevices;
   final VoidCallback onFeatures;
   final VoidCallback onSettings;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = context.l10n, theme = Theme.of(context), colors = DshColors.of(context);
-    final (phase, hostName, online) = ref.watch(
-      thisComputerProvider.select(
-        (c) => (c.phase, c.gateway?.name ?? '', c.gateway?.devices.where((d) => d.online).length ?? 0),
-      ),
-    );
-    final (tone, line) = switch (phase) {
-      ThisComputerPhase.starting => (StatusTone.busy, l10n.desktopStarting),
-      ThisComputerPhase.failed => (StatusTone.error, l10n.desktopFailed),
-      ThisComputerPhase.ready => (
-        online > 0 ? StatusTone.ok : StatusTone.idle,
-        online > 0 ? l10n.desktopDevicesOnline(online) : l10n.desktopNoDeviceOnline,
-      ),
-    };
-    final name = hostName.isNotEmpty ? hostName : l10n.desktopThisComputer;
-    final dotLeft = DesktopSidebar.iconCentre - DesktopSidebar.edge - 4;
-    final dot = StatusDot(tone: tone);
-    final labels = Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          softWrap: false,
-          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-        ),
-        Text(
-          line,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-          style: AppType.tabular(theme.textTheme.labelSmall!.copyWith(color: colors.textTertiary)),
-        ),
-      ],
-    );
+  Widget build(BuildContext context) {
+    final l10n = context.l10n;
+    final row = math.max(44.0, MediaQuery.textScalerOf(context).scale(44));
     final featuresKey = DesktopKey(
       key: const ValueKey('desktop-sidebar-features'),
       icon: AppIcons.allFeatures,
@@ -798,48 +791,32 @@ class _Foot extends ConsumerWidget {
           final words = (1 - fold.value * 1.8).clamp(0.0, 1.0);
           final open = words > 0;
           return SizedBox(
-            height: lerpDouble(44, 44 + 2 * (4 + DesktopKey.defaultSize), 1 - words)!,
+            height: lerpDouble(row, row + 2 * (4 + DesktopKey.defaultSize), 1 - words)!,
             child: Stack(
               children: [
                 Positioned(
                   left: 0,
                   right: open ? DesktopKey.defaultSize * 2 + 8 : 0,
                   top: 0,
-                  height: 44,
-                  child: Tooltip(
-                    message: open ? '' : '$name · $line',
-                    child: DesktopHover(
-                      onTap: onDevices,
-                      semanticLabel: '$name，$line',
-                      child: Stack(
-                        children: [
-                          Positioned(left: dotLeft, top: 18, child: dot),
-                          Positioned(
-                            left: dotLeft + 8 + 15,
-                            right: 8,
-                            top: 0,
-                            bottom: 0,
-                            child: Offstage(
-                              offstage: !open,
-                              child: Opacity(opacity: words, child: labels),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                  height: row,
+                  child: ComputerSwitcher(
+                    words: words,
+                    iconLeft: DesktopSidebar.iconCentre - DesktopSidebar.edge - 10,
+                    onSwitched: onSwitched,
+                    onManage: onDevices,
                   ),
                 ),
-                // Beside the name unfolded, stacked under the dot folded.
+                // Beside the name unfolded, stacked under the computer folded.
                 Positioned(
                   left: open ? null : foldedKeyLeft,
                   right: open ? DesktopKey.defaultSize + 4 : null,
-                  top: open ? (44 - DesktopKey.defaultSize) / 2 : 44 + 4,
+                  top: open ? (row - DesktopKey.defaultSize) / 2 : row + 4,
                   child: featuresKey,
                 ),
                 Positioned(
                   left: open ? null : foldedKeyLeft,
                   right: open ? 0 : null,
-                  top: open ? (44 - DesktopKey.defaultSize) / 2 : 44 + 4 + DesktopKey.defaultSize + 4,
+                  top: open ? (row - DesktopKey.defaultSize) / 2 : row + 4 + DesktopKey.defaultSize + 4,
                   child: settingsKey,
                 ),
               ],

@@ -3,7 +3,6 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { cleanAgentDiagnostic } from '../lib/agents/diagnostics.js';
 import { createDsh } from '../lib/dsh.js';
-import { desktopHive } from '../lib/desktop-hive.js';
 import { fingerprint, parseLink } from '../lib/gateway/gateway.js';
 import { DEFAULT_DATA_ROOT, findHost } from '../lib/instance.js';
 import { startAgentHost, VERSION } from '../lib/server.js';
@@ -72,6 +71,7 @@ const commands = {
       return console.log('DSH Desktop conversation joined. Hive members can read subsequent messages.');
     }
     if (session !== undefined || !['on', 'off', 'status'].includes(action)) throw new Error(USAGE);
+    const { desktopHive } = await import('../lib/desktop-hive.js');
     const enabled = await desktopHive(action, dataRoot ?? DEFAULT_DATA_ROOT);
     console.log('DSH Desktop hive plugin: ' + (enabled ? 'on' : 'off'));
     if (action !== 'status') console.log('Restart DSH Desktop to apply the change.');
@@ -93,7 +93,9 @@ const commands = {
   async start({ args, dataRoot, id, json }) {
     if (!await readInstalled()) await install({ id, dataRoot });
     const running = await start(dataRoot, args);
-    console.log(json ? JSON.stringify(running) : `${running.url}/?token=${running.token}`);
+    // Printed output ends up in logs: the key that shows a request to be local stays in host.json.
+    const { localKey, ...shown } = running;
+    console.log(json ? JSON.stringify(shown) : `${running.url}/?token=${running.token}`);
   },
 
   async status({ dataRoot }) {

@@ -23,6 +23,8 @@
 
 DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start"}` 找到并启动（`dsh web --host 127.0.0.1 --port 0 --no-open --patch <数据目录>/dsh/hive.yml`，复用已连接[蜂巢插件](agent-hive.md#webdsh-加入蜂巢)的用户实例），回 `{v:1, installed, version, running, port, token}`；`{"action":"install"}` 装上。没有 DSH 的电脑照样能用其他 Agent。托管 Web 启动不改用户的 DSH 设置和密钥。
 
+Windows 首次扫描和本机 Agent 页还会检测 [DSH NEXT](https://github.com/anywhere-labs/dsh-desktop/tree/master/dsh-desktop-next#browser-and-lan-access)。在当前用户的 Programs、系统的 Program Files 下检查 `DSH NEXT/DSH NEXT.exe`，自选目录可用 `DSH_GO_HARNESS_HOME` 指向包含该程序的目录。点「直连」后，在 NEXT 设置开启浏览器访问，复制本机登录链接并用粘贴按钮填入。确认后走已有的 DSH Web 直连流程，只保存会话凭据。扫描不会运行 NEXT、读取登录链接或把它算成可启动的独立 CLI，也无需打开局域网访问。
+
 [官方 DSH Desktop 加入蜂巢](agent-hive.md#官方-dsh-desktop-加入蜂巢)由用户单独启用。该成员的会话在官方 Desktop 内运行，DSH Go 通过蜂巢收发任务和审批，点击会话会提示到官方 Desktop 中查看。
 
 ## 网关
@@ -104,6 +106,8 @@ DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start
 - `dsh-go-agents relay status | set <url> [--token <tok>] | on | off [--json]` — 查看或配置自建中继
 - `dsh-go-agents devices [--json]` — 列出已配对设备与当前连接路径（`lan` / `relay` / `offline`）
 
+中继连接在应用回到前台或切换网络后若仍可用，客户端会重新尝试局域网。当主机和 DSH 进程均在运行、数据连接仍在重连时，现有健康检查也会触发尝试。若首次 P2P 协商仍在进行，先等它结束。同一时刻只试一路，沿用已配对电脑的地址、局域网发现和握手流程。成功后沿用本地转发端口，切换连接池并重连长连接。尝试失败则保留可用的中继。
+
 ### 经中继带内 P2P 直连升级
 
 当连接通过中继建立且双方在握手 JSON 中均声明 `caps: ["p2p"]` 时，发起方在后台自动发起加密带内 WebRTC 升级，不阻塞中继会话的立即使用：
@@ -118,21 +122,24 @@ DSH 是可选的：`GET /dsh-go/v1/dsh` 说它在不在；`POST {"action":"start
 独立 Agent 主机内置 ds-harness-remote 支持（`/dsh-go/v1/remote-account` GET/POST 与 `?watch=1` SSE）：
 
 - **同密钥统一身份**：主机默认复用网关的 32 字节 X25519 公钥注册 `role:'host'`（仅在 409 / 吊销时轮换），并注册伴随 `role:'client'`（配对受限模式自动降级为 `hostOnly`）。移动端按 `identityKey` 自动合并同一台电脑的已配对条目与 DSH Remote 列表，不再重复显示。
+- **桌面 App 控制同账号的其他电脑**：只在「设备」页给主机登录一次，App 跟着登录（`app/lib/desktop/host_sign_in.dart`）。App 自己生成身份密钥，私钥不离开 App；主机用 `register-owned-role` 替它注册一台独立的 `role:'client'` 设备并交回令牌（`POST {"action":"enroll-client","serverUrl","localKey","device"}`）。不复用主机自己的伴随设备，因为刷新令牌会轮换，两处共用会互相作废。主机退出、换账号或换服务器时 App 跟着变；新的登录存好之后才吊销旧设备，注册失败不影响已有的登录。`hostOnly` 或旧主机（状态里没有 `enrollsClient`）不注册。这台电脑按设备 id 和公钥从可控制的列表里去掉。
+- **只有本机能拿到令牌**：配对设备都有主机令牌，它们的请求经网关转发后也来自 127.0.0.1，所以这两样都不能证明请求来自本机。`enroll-client` 要同时满足：请求不是从网关专用的回环端口进来的（网关只把 `agents` 流接到那个端口）；来源是回环地址；带着 `host.json`（0600）里的 `localKey`，它不发给任何设备，也不打印。DSH Remote 隧道没有通向这个接口的路。
+- **主机的数据目录不经文件功能外露**：`host.json`、账号令牌和网关私钥都在那里。读、列、搜、预览、上传和改指令文件都先认目标是不是这个目录（`agents/host-owned.js`，比较设备号和 inode，不比较写法）。仍可在该目录里开会话，但文件功能在那里一律拒绝。
 - **智能路由回落**：已配对电脑优先走网关路径（局域网 → 自建 `dsh-go-relay/1` + 带内 WebRTC P2P）；离线或离开局域网且未配自建中继返回 `unreachable` 时，若同账号下存在同密钥在线 DSH Remote 主机，自动核验相同 32 字节公钥并回落至 DSH Remote（不绕过 `keyChanged` 校验），且无 DSH 引擎时保持 `hasDsh: false`（agents-only 模式正常工作）。
-- **多主机并发蜂巢**：客户端 `RemoteAccount` 按主机 ID 维护并发连接池；手机蜂巢可同时接入多台 DSH Remote 主机，桌面「设备」页登录后可一键让同账号下多台其他电脑并发「加入蜂巢 / 断开」。
+- **多主机并发蜂巢**：客户端 `RemoteAccount` 按主机 ID 维护并发连接池；手机蜂巢可同时接入多台 DSH Remote 主机，桌面「设备」页登录后可一键让同账号下多台其他电脑并发「加入蜂巢 / 移出蜂巢」。
 
 ## 界面
 
 参考现有的设计系统（`AppMotion`、`AdaptiveLayout`、`docs/design/polish-guide.md`），克制、信息密度高、不花哨。
 
 - **窗口**：自绘标题栏 40 高，和背景融为一体，右边是系统按钮（macOS 用系统自己的红绿灯，在左边）；最小 880 × 600；记住大小和位置。关闭按钮默认收进托盘，主机继续跑。
-- **左栏**（可折叠到 68）：`对话 · 蜂巢 · 设备 · Agent`，下面是会话列表，最底下是这台电脑的状态。选中的底色滑过去，不跳。
+- **左栏**（可折叠到 68）：`对话 · 蜂巢 · 设备 · Agent`，下面是会话列表，最底下是正在使用的电脑（`computer_switcher.dart`）：写明是这台还是远程、连接状态，点开在这台电脑、同账号的电脑、已配对的电脑和 SSH 主机之间切换；用着远程电脑时整行着色，折叠后也一样。选中的底色滑过去，不跳。
 - **中间**：自己的导航栈，进设置、详情时左栏不动。阅读内容有最大宽度，蜂巢和看板用满。
 - **右栏**：对话详情、群的看板。
 - **蜂巢宽屏**：左边群列表，中间蜂巢图，右边动态，一屏看全。
 - **鼠标和键盘**：悬停有反馈；右键等于长按；`Ctrl+K` 搜索、`Ctrl+N` 新对话、`Ctrl+1…4` 切换、`Ctrl+B` 左栏、`Ctrl+,` 设置、`Esc` 返回（macOS 上是 ⌘）；Enter 发送、Shift+Enter 换行。
 - **首次打开**四步：扫描这台电脑（Agent 一个个亮起来，已登录、要登录、可安装）→ 偏好（主题实时预览、开机自启、关闭收进托盘；Windows 与 macOS 上还含自动更新开关）→ 扫码连手机（可跳过；Windows 上含可选防火墙放行卡）→ 开始。不要求先装 DSH 或填 Key。
-- **设备页**：左边二维码，右边分两组排布——上方为已连设备、双操作条（加入另一台电脑 / 添加 SSH 主机）与 SSH 主机卡片（支持免装 DSH 的仅 Agent 模式与 TOFU 门禁蜂巢开关），下方以「跨网连接」分区展示免登录自建中继卡片（开关、自建中继地址、只写访问令牌与独立部署说明）及可选 DSH Remote 卡片（服务器地址、OAuth / 手机 8 位扫码配对 / 邮箱密码与 2FA 登录、主机上线状态、同账号多主机一键加入蜂巢）；扫上的一刻二维码化成那台设备。
+- **设备页**：左边二维码，右边登录 DSH Remote 后最上面是同账号的其他电脑（`account_computer_row.dart`，「控制」后转到对话，加入蜂巢为次要操作），其下分两组排布——上方为已连设备、双操作条（加入另一台电脑 / 添加 SSH 主机）与 SSH 主机卡片（支持免装 DSH 的仅 Agent 模式与 TOFU 门禁蜂巢开关），下方以「跨网连接」分区展示免登录自建中继卡片（开关、自建中继地址、只写访问令牌与独立部署说明）及可选 DSH Remote 卡片（服务器地址、OAuth / 手机 8 位扫码配对 / 邮箱密码与 2FA 登录、登录后卡片移到最上面）；扫上的一刻二维码化成那台设备。
 
 手机专属的功能（手机操控、悬浮宠物、看屏、系统灵动岛、手机运行环境）在桌面上不出现。
 

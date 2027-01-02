@@ -14,6 +14,7 @@ import 'package:dsh_app/ui/chat/chat_screen.dart';
 import 'package:dsh_app/ui/chat/composer.dart';
 import 'package:dsh_app/ui/chat/widgets/permission_pill.dart';
 import 'package:dsh_app/ui/chat/widgets/plus_panel.dart';
+import 'package:dsh_app/ui/common/action_capsule.dart';
 import 'package:dsh_app/ui/common/list_page_row.dart';
 import 'package:dsh_app/ui/phone/system_actions_page.dart';
 import 'package:dsh_app/ui/theme/app_icons.dart';
@@ -21,6 +22,7 @@ import 'package:dsh_app/ui/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../phone/support.dart';
 import 'support/harness.dart';
@@ -155,6 +157,14 @@ void main() {
       }
     }
 
+    testWidgets('粘贴图片 starts the capsule row on the tiles\' edge, without a glyph', (tester) async {
+      await _openPanel(tester, more: [operatingSystemProvider.overrideWithValue('android')]);
+      final paste = find.widgetWithText(ActionCapsule, _zh.chatPasteImage);
+      expect(tester.getRect(paste).left, moreOrLessEquals(_tiles(tester).first.left, epsilon: 0.01));
+      expect(tester.getRect(paste).height, ActionCapsule.height);
+      expect(find.descendant(of: paste, matching: find.byType(Icon)), findsNothing);
+    });
+
     testWidgets('a new chat has tiles only', (tester) async {
       await _openPanel(tester, session: null);
       expect(find.text('本对话'), findsNothing);
@@ -188,6 +198,7 @@ void main() {
 
   group('本对话', () {
     testWidgets('权限 shows the preset and opens its page; a pick runs /permission', (tester) async {
+      SharedPreferences.setMockInitialValues({});
       final harness = await _openPanel(tester);
       final row = find.ancestor(of: find.text('权限'), matching: find.byType(ListPageRow));
       expect(find.descendant(of: row, matching: find.text('工作区内修改')), findsOneWidget);
@@ -203,6 +214,7 @@ void main() {
     });
 
     testWidgets('完全权限 asks first', (tester) async {
+      SharedPreferences.setMockInitialValues({});
       final harness = await _openPanel(tester);
       await tester.tap(find.text('权限'));
       await pumpFrames(tester);

@@ -162,11 +162,13 @@ follow 断开只结束这个观察者，终端继续存在；新的 attachmentId
 
 ## 外部 Agent 资源设置
 
-owner 通过 WS 命令或 Remote `agentBackends/call` 发送 `{op:'settings'}`，返回 `{idleMinutes, maxLive, phone}`。写入时可带 `idleMinutes`（0、5、10、30、60）和 / 或 `maxLive`（1–8 的整数）；省略的字段保留，非法值返回 `bad-request`，不会部分写入另一字段。设置操作不检测后端，也不起 agent。
+owner 通过 WS 命令或 Remote `agentBackends/call` 发送 `{op:'settings'}`，返回 `{idleMinutes, maxLive, phone}`。写入时可带 `idleMinutes`（0、5、10、30、60，或表示「永不」的 525600）和 / 或 `maxLive`（1–8 的整数）；省略的字段保留，非法值返回 `bad-request`，不会部分写入另一字段。设置操作不检测后端，也不起 agent。
 
 两个数值保存在该 host 数据目录的 `session-settings.json`，串行合并部分更新并在文件替换成功后生效；保存失败返回错误且保留旧策略。`phone` 由当前宿主启动标记计算，不写入配置。没有保存值时，手机默认 10 分钟 / 2 个会话，电脑默认 30 分钟 / 4 个会话。
 
 新开会话在容量检查前加载保存的设置；调低 `maxLive` 不直接终止已有忙会话，后续打开仍按现有容量与空闲淘汰规则处理。非零空闲阈值用于既有每 60 秒一次的回收扫描；有观察者、运行中或等待动作的会话不因此被回收。
+
+`idleMinutes:525600`（一年）即「永不」：不因空闲回收，达到 `maxLive` 时仍按空闲淘汰规则让位。它是普通分钟数，主机降级后读到已保存的值仍会保留会话。旧主机对它返回 `bad-request`，App 提示先更新主机。
 
 `idleMinutes:0` 表示会话一空闲且无人观察就关闭：保存该设置、新会话发布、后端事件或输入结算、最后一个观察者离开时立即应用，不等待扫描。尚未有观察者接入的会话也算无人观察；因此初始即空闲的会话会在第一次 attach 前关闭，该次 `open` 返回 `not-live`。异步能力读取期间，以及 unary open 与 Remote watch 之间，也不保留额外宽限；已关闭时沿用 `not-live`，不会自动重新打开或重发输入。关闭开始后立即从 live 列表移除，后端和暂存资源清理完成前仍占用容量。
 
@@ -195,6 +197,41 @@ ACP 重新检测期间可能暂时没有 catalog。此时 cached 请求仍回同
 - 后端没有预览（ACP、DSH）：`unsupported`。`sessionId` 缺失、`limit` 不是正整数：`bad-request`。读文件出错：`failed`。
 
 客户端拿到真正恢复出来的历史后，整体替换预览，不做合并。
+
+## 外部 Agent 可选项清单
+
+`{op:'model-menu',backend,discover?,refresh?,lang?}` 返回一个 Agent 可选的模型、模式和思考档位，不需要先打开会话。不带 `discover` 时只返回主机记住的清单，没有则为 `{}`。带 `discover:true` 时依次使用记住的清单、同一渠道的活跃会话，都没有就去问这个 Agent。`refresh:true` 跳过前两步。`backend` 可以写成 `codex@<主机>`，由本机经蜂巢转问。`lang` 只影响本次读取，记住的清单沿用当时的语言，要换语言用 `refresh`。
+
+```json
+{"models":{"options":[{"id":"m1","label":"One","efforts":[{"id":"low","label":"Low"}]}]},"modes":{"options":[{"id":"plan","label":"Plan"}]},"effort":{"levels":[{"id":"low","label":"Low"}]}}
+```
+
+三个字段总是齐全，没有的控制项为空数组，不含当前选择。模型的 `efforts` 缺省表示主机不清楚，改用 `effort.levels`；空数组表示该模型没有思考档位。模型 ID 原样用于开会话和群成员，不能自行拼接：原生 DSH 是 `provider/model`，`acp:dsh` 是 JSON 数组文本，如 `["deepseek-official","deepseek-v4-flash"]`。
+
+| 后端 | 怎样得到 |
+|---|---|
+| `claude`、`codex` | 短暂打开一个会话读取，不留记录，有每个模型的档位 |
+| `acp:dsh` | 同上，会话存到主机数据目录的临时文件夹，读完删除；逐个切换模型读取档位 |
+| `acp:opencode` | 同上，读完用 `opencode session delete` 删除；逐个切换模型读取档位 |
+| `acp:pi` | 短暂打开一个会话读取。切换模型会改掉用户在 Pi 里的默认模型，所以只有当前模型的档位 |
+| `acp:gemini`、`acp:qwen`、`acp:agy`、自定义 ACP | 短暂打开一个会话读取，只有当前模型的档位 |
+| `dsh`、`dsh-desktop` | 读 DSH 进程内的模型目录，不开会话 |
+
+读取用的会话都在主机数据目录的 `menu-probe` 文件夹里打开，主机的会话目录不显示它们。`acp:agy` 和自定义 ACP 自己的历史列表里可能留下一条空会话，所以只在有人要这个 Agent 的清单时才问，之后用记住的清单。列出后端、打开蜂巢页都不会触发读取。全程不发消息、不授权，也不打开登录页。
+
+清单按命令路径、渠道及其模型区分。切换渠道后不返回旧渠道的清单，读取途中切换则重新读取。经主机重新登录、更换密钥或保存正在使用的渠道后重新读取，主机重启后也一样，之前打开的会话不再作为来源。同一后端、渠道和账号的并发请求共用一次读取。一次请求合计最多等 45 秒，途中换了渠道也不重新计时。读取档位超时时照常返回模型，只缺没读到的档位。
+
+| 错误码 | 含义 |
+|---|---|
+| `login-required` | 这个 Agent 在那台主机上没有登录，或没有可用的密钥 |
+| `not-installed` | 没有安装 |
+| `model-list-timeout` | 没有在时限内答复 |
+| `model-list-failed` | 启动或读取失败 |
+| `unsupported` | 另一台设备或 DSH 插件的版本还不能列出模型 |
+| `device-away` | 另一台设备够不着 |
+| `unknown-backend` | 没有这个后端 |
+
+旧主机不认识 `discover`，仍只返回记住的清单或 `{}`，客户端据此判断不支持。
 
 ## App 执行主机通道
 
@@ -269,7 +306,7 @@ HTTP `GET/HEAD /dsh-go/v1/agent-backends` 使用单个 `only` 查询值编码 JS
 |---|---|---|
 | Claude | agents 数据目录内的 Claude Agent SDK，沿用 npm/pnpm 选择 | vendor 公布的 SDK 版本 |
 | Codex | `npm install --global @openai/codex`，包含 optional 平台包 | 0.177.4 |
-| Pi | 同一次 npm global 安装 Pi 和 pi-acp | `@earendil-works/pi-coding-agent` 1.10.0、`pi-acp` 0.0.36 |
+| Pi | 已有 Pi CLI 时标记 `needs-component`，只安装 pi-acp，否则同一次 npm global 安装 Pi 和 pi-acp | `@earendil-works/pi-coding-agent` 1.10.0、`pi-acp` 0.0.36 |
 | agy | Linux x64/arm64 上照官方 `install.sh` 装发布版，放到 `/usr/local/bin/agy` | `latest`（由发布清单决定） |
 
 全局 npm 沿用宿主 prefix、registry、HOME、PATH 和代理环境，不改写用户环境或认证配置。手机 rootfs 的 prefix 是 `/usr/local`，该目录已在启动 PATH；新增包与命令会跨 APK 引擎升级保留，完整重置 rootfs 仍会丢失。只有公共默认 registry 的明确下载失败允许一次 npmmirror 下载尝试；各包作用域的私有 registry、鉴权或 lifecycle 错误不切源。Codex 不省略 optional 依赖。
@@ -465,7 +502,7 @@ Claude 和 Codex 自己排队：回合进行中收到的 `followup` / `steer` �
 
 `open` / `attach` / `capabilities` 的能力里 `queues: true` 表示回合中发送的输入会排队而不是被拒；本主机上所有后端都为 true。旧主机没有这个字段，客户端按 false 处理。
 
-## 外部 Agent 会话控制：目标、子代理、MCP、改名
+## 外部 Agent 会话控制：目标、子代理、MCP、改名、分叉
 
 以下操作都只接受 live 会话的 `key`，后端会话没有对应能力时回 `unsupported`，参数不合规回 `bad-request`，都不重试。`capabilities`（以及 `open` / `attach` 快照）用布尔值标出哪些可用，客户端只在为 true 时显示对应控件；旧主机没有这些字段，按 false 处理。
 
@@ -477,6 +514,7 @@ Claude 和 Codex 自己排队：回合进行中收到的 `followup` / `steer` �
 | `context` | `{key,detail?:'summary'\|'full'}` | `{used,max?,categories,sections?,files?,skills?,tools?}` | `context`（已有） |
 | `mcp-reconnect` | `{key,server}` | `{}` | `mcpReconnect`（Claude 按名重连；Codex 重载全部服务器） |
 | `mcp-toggle` | `{key,server,enabled:boolean}` | `{}` | `mcpToggle`（Claude） |
+| `session-fork` | `{key}` | `{backendId,sessionId}` | `sessionFork` |
 | `rename` | `{key,title}` | `{}`；新标题由 `session.title` 事件报告 | `rename` |
 
 - `goal`：`objective` 去掉空白后不能为空，最长 64 KiB；`tokenBudget` 省略或为正整数。
@@ -485,7 +523,7 @@ Claude 和 Codex 自己排队：回合进行中收到的 `followup` / `steer` �
 - 上下文占用会自己推来，不用查：后端不发 `context.usage` 的（Claude），主机在主线每条回复后按该回复的用量补一条 `{type:'context.usage',used}`，打开会话、每轮结束、压缩结束和换模型后再按 `summary` 补 `{used,max}`；日志只留最新一条。
 - `rename`：`title` 去掉空白后不能为空，最长 1024 字符。
 
-能力里另有 `fork`、`rewind` 两个布尔值，只表示后端有此能力；主机还没有对应操作。
+旧的 `fork`、`rewind` 两个布尔值只表示后端能力。客户端仅在 `sessionFork` 为真时提供分叉操作。`session-fork` 调用后端原生分叉，复制当前完整会话至历史记录，保留原会话，不挂载副本。会话尚未空闲时回 `busy`。
 
 ## 外部 Agent 会话费用
 

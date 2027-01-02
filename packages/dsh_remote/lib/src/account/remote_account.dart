@@ -35,6 +35,15 @@ class _AccountStorageState {
   Future<void> gatewayWrites = Future<void>.value();
   final gatewayOwners = <String, Object>{};
   int signInEpoch = 0;
+  WeakReference<_SignIn>? active;
+}
+
+// Backends using the same saved login must see each token rotation together.
+// A weak reference keeps an unused account's tokens out of the storage cache.
+class _SignIn {
+  _SignIn(this.credentials);
+  _Credentials? credentials;
+  Future<String>? refreshing;
 }
 
 final _accountStorageStates = Expando<Map<String, _AccountStorageState>>();
@@ -43,6 +52,9 @@ final _accountStorageStates = Expando<Map<String, _AccountStorageState>>();
 class RemoteUser {
   const RemoteUser({required this.account, required this.deviceId, required this.serverUrl, this.provider});
 
+  /// [provider] of a sign-in that came through this computer's Host ([RemoteAccount.enroll]).
+  static const hostProvider = 'host';
+
   /// Account name (email or OAuth account id) as the Server reports it.
   final String account;
 
@@ -50,7 +62,7 @@ class RemoteUser {
   final String deviceId;
   final Uri serverUrl;
 
-  /// The provider this device signed in with (github, zhihu, google, password);
+  /// The provider this device signed in with (github, zhihu, google, password, [hostProvider]);
   /// null for credentials stored before providers were recorded.
   final String? provider;
 
@@ -124,6 +136,9 @@ class RemoteHost {
 /// Decides whether to trust a Host seen for the first time (show
 /// [RemoteHost.fingerprint] and ask the user). Return `false` to refuse.
 typedef HostTrustPrompt = Future<bool> Function(RemoteHost host);
+
+/// Has a signed-in device of the account register this descriptor, and answers `{serverUrl, account, tokens}`.
+typedef DeviceEnroller = Future<JsonMap> Function(JsonMap device);
 
 /// An in-progress QR / browser sign-in.
 ///
@@ -443,13 +458,14 @@ class RemoteAccount {
 
   _Identity? _identity;
   Future<_Identity>? _creatingIdentity;
-  _Credentials? _credentials;
+  _SignIn? _signIn;
+  _Credentials? get _credentials => _signIn?.credentials;
   // Shared only within this storage object and normalized server scope.
   late final _AccountStorageState _storageState;
-  bool _restored = false;
+  // A signed-out backend must not log out a newer backend using this store.
+  int? _restoredEpoch;
   Future<void>? _restoring;
   Map<String, _Pin>? _pins;
-  ({_Credentials owner, Future<String> result})? _refreshing;
   final Map<String, _ActiveConnection> _connections = {};
   int _accountEpoch = 0;
   final Map<String, int> _hostEpochs = {};
@@ -485,27 +501,49 @@ class RemoteAccount {
   }
 
   Future<void> _restore() {
-    if (_restored) return Future<void>.value();
+    if (_restoredEpoch != null) return Future<void>.value();
     return _restoring ??= _readStoredAccount().whenComplete(() => _restoring = null);
   }
 
   Future<void> _readStoredAccount() async {
+    final writes = _storageState.credentialWrites;
+    await writes;
     final identity = asMap(tryDecodeJson(await _secrets.read(_identityKey) ?? ''));
     try {
-      if (identity != null) _identity = _Identity.fromJson(identity);
+      _identity = identity == null ? null : _Identity.fromJson(identity);
     } on Object {
       _identity = null; // corrupt record: a new identity is created at sign-in
     }
     final credentials = asMap(tryDecodeJson(await _secrets.read(_credentialsKey) ?? ''));
+    // A login or rotation may have committed while the store was being read.
+    if (!identical(writes, _storageState.credentialWrites)) return _readStoredAccount();
     try {
       if (credentials != null) {
         final parsed = _Credentials.fromJson(credentials);
-        if (parsed.deviceId == _identity?.deviceId) _credentials = parsed;
+        if (parsed.deviceId == _identity?.deviceId) {
+          final active = _storageState.active?.target;
+          final saved = active?.credentials;
+          if (saved != null &&
+              saved.deviceId == parsed.deviceId &&
+              saved.account == parsed.account &&
+              saved.refreshToken == parsed.refreshToken) {
+            _signIn = active;
+          } else {
+            _useSignIn(parsed);
+          }
+        }
       }
     } on Object {
-      _credentials = null;
+      _signIn = null;
     }
-    _restored = true;
+    _restoredEpoch = _storageState.signInEpoch;
+  }
+
+  void _useSignIn(_Credentials credentials) {
+    _storageState.active?.target?.credentials = null;
+    final current = _SignIn(credentials);
+    _storageState.active = WeakReference(current);
+    _signIn = current;
   }
 
   /// QR-capable sign-in providers of this Server (empty on a self-hosted
@@ -605,6 +643,73 @@ class RemoteAccount {
     return _registerWithAccountToken(login.token, login.account, provider: 'password');
   });
 
+  /// Signs in without a login of its own: [register] has this computer's Host, signed in already, add
+  /// this app to its account. Always with a new identity, as Servers refuse a device they know here.
+  Future<RemoteUser> enroll(DeviceEnroller register) => _guard(() async {
+    await _restore();
+    final identity = _newIdentity();
+    final answer = await register(_descriptor(identity).toJson());
+    final account = asString(answer['account']);
+    // The Host may have moved to another Server meanwhile: its tokens are not for this one.
+    if (account == null || answer['serverUrl'] != serverUrl.origin) {
+      throw const RemoteApiException('INVALID_MESSAGE', 'The Host enrolled this device elsewhere.');
+    }
+    final saved = _Credentials.fromTokens(
+      identity.deviceId,
+      account,
+      DeviceTokenPair.parse(answer['tokens']),
+      provider: RemoteUser.hostProvider,
+    );
+    // Until the new sign-in is stored the one there is keeps working; its device is revoked after.
+    _Credentials? replaced;
+    final write = _storageState.credentialWrites.then((_) async {
+      // As stored: another account object on this store may have signed in since this one read it.
+      final old = await _secrets.read(_identityKey);
+      await _secrets.write(_identityKey, jsonEncode(identity.toJson()));
+      try {
+        await _secrets.write(_credentialsKey, jsonEncode(saved.toJson()));
+      } on Object {
+        await (old == null ? _secrets.delete(_identityKey) : _secrets.write(_identityKey, old));
+        rethrow;
+      }
+      replaced = _credentials;
+      _identity = identity;
+      _useSignIn(saved);
+      _restoredEpoch = ++_storageState.signInEpoch;
+    });
+    _storageState.credentialWrites = write.catchError((Object _) {});
+    try {
+      await write;
+    } on Object {
+      await _revoke(saved);
+      rethrow;
+    }
+    if (replaced case final old?) {
+      ++_accountEpoch;
+      await _retireAllConnections();
+      // Waited for: the caller may close this account next, and the request with it.
+      await _revoke(old);
+    }
+    return RemoteUser(
+      account: account,
+      deviceId: identity.deviceId,
+      serverUrl: serverUrl,
+      provider: RemoteUser.hostProvider,
+    );
+  });
+
+  /// Best effort: the device of [credentials], which are no longer in use here.
+  Future<void> _revoke(_Credentials credentials) async {
+    try {
+      final token = credentials.accessTokenExpiresAt.isAfter(DateTime.now())
+          ? credentials.accessToken
+          : (await api.refresh(credentials.deviceId, credentials.refreshToken)).accessToken;
+      await api.revokeSelf(token);
+    } on Object {
+      // Offline or revoked already.
+    }
+  }
+
   Future<RemoteUser> _registerWithAccountToken(
     String accountToken,
     String account, {
@@ -661,15 +766,19 @@ class RemoteAccount {
     }
   }
 
-  Future<_Identity> _createIdentity() async {
+  _Identity _newIdentity() {
     final keys = X25519KeyPair.generate();
-    final identity = _Identity(
+    return _Identity(
       deviceId: uuidV7(),
       privateKey: keys.privateKeyBase64Url,
       publicKey: keys.publicKeyBase64Url,
       name: deviceName,
       platform: platform,
     );
+  }
+
+  Future<_Identity> _createIdentity() async {
+    final identity = _newIdentity();
     await _secrets.write(_identityKey, jsonEncode(identity.toJson()));
     _identity = identity;
     await _dropCredentials();
@@ -682,8 +791,12 @@ class RemoteAccount {
     final write = _storageState.credentialWrites.then((_) async {
       beforeWrite?.call();
       await _secrets.write(_credentialsKey, jsonEncode(credentials.toJson()));
-      _credentials = credentials;
-      if (signIn) _storageState.signInEpoch++;
+      if (signIn) {
+        _useSignIn(credentials);
+        _restoredEpoch = ++_storageState.signInEpoch;
+      } else {
+        _signIn!.credentials = credentials;
+      }
     });
     _storageState.credentialWrites = write.catchError((Object _) {});
     return write;
@@ -696,7 +809,7 @@ class RemoteAccount {
   /// a revoke or storage delete already issued cannot be undone here.
   Future<void> logout({bool revokeDevice = true}) async {
     ++_accountEpoch;
-    final epoch = _storageState.signInEpoch;
+    final epoch = _restoredEpoch ?? _storageState.signInEpoch;
     bool isCurrent() => epoch == _storageState.signInEpoch;
     await _restore();
     if (!isCurrent()) return;
@@ -737,14 +850,8 @@ class RemoteAccount {
     if (!forceRefresh && credentials.accessTokenExpiresAt.isAfter(DateTime.now().add(const Duration(seconds: 60)))) {
       return credentials.accessToken;
     }
-    final refreshing = _refreshing;
-    if (refreshing != null && identical(refreshing.owner, credentials)) return refreshing.result;
-    late final Future<String> result;
-    result = _rotate(credentials).whenComplete(() {
-      if (identical(_refreshing?.result, result)) _refreshing = null;
-    });
-    _refreshing = (owner: credentials, result: result);
-    return result;
+    final signIn = _signIn!;
+    return signIn.refreshing ??= _rotate(credentials).whenComplete(() => signIn.refreshing = null);
   }
 
   Future<String> _rotate(_Credentials credentials) async {
@@ -788,7 +895,7 @@ class RemoteAccount {
     final write = _storageState.credentialWrites.then((_) async {
       if (isCurrent != null && !isCurrent()) return;
       if (owner != null && !identical(_credentials, owner)) return;
-      _credentials = null;
+      _signIn?.credentials = null;
       await _secrets.delete(_credentialsKey);
     });
     _storageState.credentialWrites = write.catchError((Object _) {});
@@ -1002,8 +1109,8 @@ class RemoteAccount {
       );
       pairing._committing = true;
       await _secrets.write(_credentialsKey, jsonEncode(saved.toJson()));
-      _credentials = saved;
-      _storageState.signInEpoch++;
+      _useSignIn(saved);
+      _restoredEpoch = ++_storageState.signInEpoch;
     });
     _storageState.credentialWrites = write.catchError((Object _) {});
     await write;
@@ -1066,34 +1173,45 @@ class RemoteAccount {
   Future<List<RemoteHost>> listHosts() => _guard(() async {
     final listings = await _withToken(api.listHosts);
     final pins = await _loadPins();
-    return Future.wait(
-      listings.map((listing) async {
-        final peer = await _withToken((token) => api.device(token, listing.deviceId));
-        final pin = pins[listing.deviceId];
-        final key = peer.role == 'host' && identityKeyPattern.hasMatch(peer.identityKey) ? peer.identityKey : null;
-        final trust = key == null
-            ? RemoteHostTrust.unknown
-            : pin == null
-            ? RemoteHostTrust.unpinned
-            : pin.identityKey == key
-            ? RemoteHostTrust.pinned
-            : RemoteHostTrust.keyChanged;
-        return RemoteHost(
-          id: listing.deviceId,
-          name: listing.name,
-          platform: listing.platform,
-          online: peer.online ?? listing.online,
-          trust: trust,
-          harnessVersion: listing.harnessVersion ?? peer.harnessVersion,
-          pluginVersion: listing.clientVersion ?? peer.clientVersion,
-          lastSeenAt: peer.lastSeenAt ?? listing.lastSeenAt,
-          identityKey: key,
-          pinnedIdentityKey: pin?.identityKey,
-          membershipId: listing.membershipId,
-        );
-      }),
-    );
+    return Future.wait(listings.map((listing) => _describeHost(listing, pins[listing.deviceId])));
   });
+
+  /// Resolves one Host from the authorized directory. A saved id alone
+  /// doesn't confer membership, and unrelated descriptors may be slow.
+  Future<RemoteHost?> resolveHost(String hostId) => _guard(() async {
+    final listings = await _withToken(api.listHosts);
+    final listing = listings.where((host) => host.deviceId == hostId).firstOrNull;
+    if (listing == null) return null;
+    return _describeHost(listing, (await _loadPins())[hostId]);
+  });
+
+  Future<RemoteHost> _describeHost(ServerHostListing listing, _Pin? pin) async {
+    final peer = await _withToken((token) => api.device(token, listing.deviceId));
+    final key =
+        peer.role == 'host' && peer.deviceId == listing.deviceId && identityKeyPattern.hasMatch(peer.identityKey)
+        ? peer.identityKey
+        : null;
+    final trust = key == null
+        ? RemoteHostTrust.unknown
+        : pin == null
+        ? RemoteHostTrust.unpinned
+        : pin.identityKey == key
+        ? RemoteHostTrust.pinned
+        : RemoteHostTrust.keyChanged;
+    return RemoteHost(
+      id: listing.deviceId,
+      name: listing.name,
+      platform: listing.platform,
+      online: peer.online ?? listing.online,
+      trust: trust,
+      harnessVersion: listing.harnessVersion ?? peer.harnessVersion,
+      pluginVersion: listing.clientVersion ?? peer.clientVersion,
+      lastSeenAt: peer.lastSeenAt ?? listing.lastSeenAt,
+      identityKey: key,
+      pinnedIdentityKey: pin?.identityKey,
+      membershipId: listing.membershipId,
+    );
+  }
 
   /// Forgets a Host's pinned key, so the next connect trusts (or prompts
   /// for) the key the Server reports. Use after a legitimate Host reinstall.
@@ -1172,6 +1290,20 @@ class RemoteAccount {
 
   /// The open client connected to [hostId], if any.
   DshClient? clientForHost(String hostId) => _connections[hostId]?.client;
+
+  /// An explicit reconnect re-evaluates the configured paths for this host.
+  /// Automatic retries and foreground probes keep their failure cooldowns.
+  /// Match the state the person acted on, so a late backoff tap cannot
+  /// replace a new ready connection or interrupt negotiation.
+  bool retryTransport(DshClient client, {bool duringBackoff = false}) {
+    final carrier = client.remoteCarrier;
+    if (carrier == null || !identical(clientForHost(carrier.hostId), client)) return false;
+    if (duringBackoff ? !client.mux.waitingToRetry : client.mux.state != DshConnectionState.connected) return false;
+    _directCooldown.remove(carrier.hostId);
+    _turnCooldown.remove(carrier.hostId);
+    carrier.reconnect();
+    return true;
+  }
 
   /// Closes the connection to [hostId] (and cancels any in-flight connect for it)
   /// without affecting other Hosts.
@@ -1507,6 +1639,7 @@ class RemoteAccount {
         connectionDuration: setup.elapsed,
         roundTripTime: transport is WebRtcTransport ? transport.roundTripTime : null,
         peerNetwork: transport is WebRtcTransport ? transport.peerNetwork : null,
+        directTiming: selection.directTiming,
         fallbackReason:
             selection.fallbackReason ??
             (transport is WebRtcTransport && transport.actualMode == null
@@ -1537,7 +1670,9 @@ class RemoteAccount {
       final closed = channel.closedReason;
       await rpc.close();
       if (error.isLocal && closed != null) {
-        throw _asConnectException(SecureChannelException(closed.code, closed.message, retryable: closed.retryable));
+        throw _asConnectException(
+          SecureChannelException(closed.code, closed.message, retryable: closed.retryable, closeCode: closed.closeCode),
+        );
       }
       if (probingCapabilities && error.code == 'METHOD_NOT_FOUND') {
         throw const RemoteConnectException(
@@ -1606,6 +1741,7 @@ class RemoteAccount {
       wantDirect = wantDirect && control.directTransports.any((p) => p == 'lan' || p == 'p2p');
       wantTurn = wantTurn && control.directTransports.contains('turn');
       var directFailed = false;
+      RemoteDirectTiming? directTiming;
       var dataChannelOpened = false;
       if (wantDirect) {
         try {
@@ -1616,8 +1752,9 @@ class RemoteAccount {
             timeout: directTimeout,
             iceServersTimeout: iceServersTimeout,
           );
-          return _TransportSelection(rtc, reason);
+          return _TransportSelection(rtc, reason, control.directTiming);
         } on WebRtcUnavailable catch (error) {
+          directTiming = control.directTiming;
           directFailed = true;
           dataChannelOpened = error.dataChannelOpened;
           reason = error.timedOut
@@ -1640,7 +1777,7 @@ class RemoteAccount {
             preferred: const [RemoteTransportMode.turn, RemoteTransportMode.relay],
             isCancelled: isCancelled,
           );
-          if (control.directTransports.isEmpty) return _TransportSelection(control, reason);
+          if (control.directTransports.isEmpty) return _TransportSelection(control, reason, directTiming);
         }
         try {
           final rtc = await WebRtcTransport.negotiate(
@@ -1651,7 +1788,7 @@ class RemoteAccount {
             iceServersTimeout: iceServersTimeout,
             relayOnly: true,
           );
-          return _TransportSelection(rtc, reason);
+          return _TransportSelection(rtc, reason, directTiming);
         } on WebRtcUnavailable catch (error) {
           dataChannelOpened = error.dataChannelOpened;
           if (error.turnUnavailable) {
@@ -1676,7 +1813,7 @@ class RemoteAccount {
       } else {
         await control.selectRelay();
       }
-      return _TransportSelection(control, reason);
+      return _TransportSelection(control, reason, directTiming);
     } on Object {
       await control.close();
       rethrow;
@@ -1707,7 +1844,12 @@ class RemoteAccount {
         return await accessToken(forceRefresh: forceRefresh);
       } on RemoteConnectException catch (error) {
         final failure = error.failure;
-        throw RemoteTransportException(failure.code, failure.message, retryable: failure.retryable);
+        throw RemoteTransportException(
+          failure.code,
+          failure.message,
+          retryable: failure.retryable,
+          closeCode: failure.closeCode,
+        );
       }
     },
     hostDeviceId: route.hostId,
@@ -1794,15 +1936,21 @@ RemoteConnectException _asConnectException(Object error) => switch (error) {
           (retryable || code == 'CONNECTION_FAILED' || code == 'HOST_OFFLINE'),
     ),
   ),
-  RemoteTransportException(:final code, :final message, :final retryable) => RemoteConnectException(
-    RemoteFailure(code, message, retryable: retryable && !terminalConnectCodes.contains(code)),
+  RemoteTransportException(:final code, :final message, :final retryable, :final closeCode) => RemoteConnectException(
+    RemoteFailure(code, message, retryable: retryable && !terminalConnectCodes.contains(code), closeCode: closeCode),
   ),
-  SecureChannelException(:final code, :final message, :final retryable) => RemoteConnectException(
-    RemoteFailure(code, message, retryable: retryable && !terminalConnectCodes.contains(code)),
+  SecureChannelException(:final code, :final message, :final retryable, :final closeCode) => RemoteConnectException(
+    RemoteFailure(code, message, retryable: retryable && !terminalConnectCodes.contains(code), closeCode: closeCode),
   ),
-  RemoteRpcException(:final code, :final message, :final isLocal, :final retryable) => RemoteConnectException(
-    RemoteFailure(code, message, retryable: (retryable || isLocal) && !terminalConnectCodes.contains(code)),
-  ),
+  RemoteRpcException(:final code, :final message, :final isLocal, :final retryable, :final closeCode) =>
+    RemoteConnectException(
+      RemoteFailure(
+        code,
+        message,
+        retryable: (retryable || isLocal) && !terminalConnectCodes.contains(code),
+        closeCode: closeCode,
+      ),
+    ),
   NoiseSessionError(:final code, :final message) => RemoteConnectException(
     RemoteFailure(code, message, retryable: false),
   ),
@@ -1836,7 +1984,8 @@ class _ActiveConnection {
 }
 
 class _TransportSelection {
-  const _TransportSelection(this.transport, this.fallbackReason);
+  const _TransportSelection(this.transport, this.fallbackReason, [this.directTiming]);
   final SecureHandshakeTransport transport;
   final RemoteNetworkFallbackReason? fallbackReason;
+  final RemoteDirectTiming? directTiming;
 }

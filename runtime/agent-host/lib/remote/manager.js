@@ -1,7 +1,8 @@
 // Manages this agent-host's built-in ds-harness-remote account:
-// - chmod-0600 persistence in <dataRoot>/remote/account.json (zero secret exposure over HTTP)
+// - chmod-0600 persistence in <dataRoot>/remote/account.json (this host's own secrets never go over HTTP)
 // - Same-key identity unification: host uses gateway.key by default, auto-rotating only on 409/revocation
 // - Companion role:'client' enrollment via register-owned-role (gracefully skipped on hostOnly pairing)
+// - The desktop app's own role:'client' device, enrolled the same way, for a local request only (server.js isLocal)
 // - HostTunnel + multi-host ClientHivePool + /dsh-go/v1/remote-account REST & SSE route.
 import { EventEmitter } from 'node:events';
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -274,6 +275,7 @@ export class RemoteManager extends EventEmitter {
       account: this.#store.signedIn ? this.#store.account : null,
       provider: this.#store.signedIn ? this.#store.provider : null,
       hostOnly: this.#store.signedIn ? this.#store.hostOnly : false,
+      enrollsClient: true,
       hostDeviceId: this.#store.host.deviceId,
       hostIdentityKey: this.#hostPublicKey(),
       gatewayId: this.#gateway.id,
@@ -292,7 +294,13 @@ export class RemoteManager extends EventEmitter {
         loginUrl: this.#oauth.loginUrl,
         expiresAt: this.#oauth.expiresAt,
       } : null,
-      hosts: this.#hosts.map(h => ({ ...h, connected: connectedSet.has(h.id) })),
+      hosts: this.#hosts.map(h => {
+        const writer = this.#roomWriter(h.id);
+        return {
+          ...h, connected: connectedSet.has(h.id),
+          ...(writer ? { roomTextNode: writer.remoteNodeId, roomTextLink: writer.roomTextLink } : {}),
+        };
+      }),
       connectedHostId: connectedIds[0] ?? null,
       connectedHostIds: connectedIds,
     };
@@ -839,15 +847,47 @@ export class RemoteManager extends EventEmitter {
 
   // ── Sibling Hosts & Multi-Host Hive Connections ───────────────────────────
 
-  async #withClientToken(fn) {
-    let token = await this.#getRoleAccessToken('client', false);
+  async #withToken(role, fn) {
+    const gen = this.#authGen;
+    let token = await this.#getRoleAccessToken(role, false);
     try {
       return await fn(token);
     } catch (err) {
+      // [fn] asks the server of this sign-in: the next one's token is not for it.
+      if (gen !== this.#authGen) throw err;
       if (!(err instanceof RemoteApiError) || err.status === 403 || !err.isAuthFailure) throw err;
-      token = await this.#getRoleAccessToken('client', true);
+      token = await this.#getRoleAccessToken(role, true);
       return fn(token);
     }
+  }
+
+  #withClientToken(fn) {
+    return this.#withToken('client', fn);
+  }
+
+  /**
+   * Registers the desktop app on this computer as a client device of its own on this account, and answers
+   * its tokens. Never the companion's: refresh tokens rotate, and two holders would revoke each other.
+   * `isGone()`: whether nobody waits for them any more.
+   */
+  async enrollClient({ deviceId, identityKey, platform, clientVersion }, { serverUrl, isGone = () => false } = {}) {
+    if (!this.#store.signedIn) throw new RemoteApiError('ACCOUNT_AUTH_REQUIRED', 'Sign in to Remote server first.');
+    if (this.#store.hostOnly) throw new RemoteApiError('HOST_ONLY', 'Pairing-restricted login cannot enroll a client.');
+    const gen = this.#authGen;
+    const api = this.#api;
+    // The app would drop the tokens of a server it did not ask for, and the device would stay there.
+    if (serverUrl !== api.serverUrl) throw new RemoteApiError('SERVER_CHANGED', 'This computer moved to another server.', { status: 409 });
+    const { account } = this.#store;
+    const device = {
+      deviceId, identityKey, platform, clientVersion, role: 'client', name: `${this.#gateway.name || 'dsh-go-host'} (App)`,
+    };
+    const tokens = await this.#withToken('host', token => api.registerOwnedRole(token, device));
+    // Signing in again on the same server keeps the generation.
+    if (this.#closed || gen !== this.#authGen || !this.#store.signedIn || this.#store.account !== account || isGone()) {
+      void api.revokeSelf(tokens.accessToken).catch(() => {});
+      throw new RemoteApiError('ACCOUNT_AUTH_REQUIRED', 'Sign-in changed during enrollment.');
+    }
+    return { serverUrl: api.serverUrl, account, tokens };
   }
 
   async refreshHosts() {
@@ -887,7 +927,8 @@ export class RemoteManager extends EventEmitter {
       }
     }));
     if (this.#closed || gen !== this.#authGen) return this.state();
-    this.#hosts = detailed;
+    // This computer registered before under another id has the same key.
+    this.#hosts = detailed.filter(h => h.identityKey !== this.#hostPublicKey());
     this.#changedSoon();
     return this.state();
   }
@@ -930,6 +971,40 @@ export class RemoteManager extends EventEmitter {
       logger: this.#logger,
     });
     this.#changedSoon();
+    return this.state();
+  }
+
+  #roomWriter(hostId) {
+    if (this.#closed || !this.#store.signedIn || this.#store.hostOnly || !this.#store.client.tokens?.accessToken) return;
+    const tunnel = this.#peerPool.get(hostId);
+    if (!tunnel?.roomTextLink || tunnel.closed || !tunnel.remoteNodeId || tunnel.remoteNodeId === this.#hub.node.id) return;
+    const host = this.#hosts.find(h => h.id === hostId);
+    if (!host?.online || host.identityKey !== tunnel.hostIdentityKey || this.#store.pins[hostId]?.identityKey !== host.identityKey) return;
+    // Mesh names are not identities. Two authenticated devices advertising the
+    // same node do not identify an unambiguous destination either.
+    if (this.#peerPool.connectedHostIds.some(id =>
+      id !== hostId && this.#peerPool.get(id).remoteNodeId === tunnel.remoteNodeId)) return;
+    return tunnel;
+  }
+
+  async #roomText({ hostId, node, link, room, text, to, files }) {
+    const tunnel = this.#roomWriter(hostId);
+    if (!tunnel || tunnel.remoteNodeId !== node || tunnel.roomTextLink !== link) {
+      throw new RemoteApiError('FORBIDDEN', 'This Hive link is no longer active.');
+    }
+    if (files !== undefined) throw new RemoteApiError('INVALID_ARGUMENT', 'Text only.');
+    // Listing verifies membership even on servers that still let this account
+    // read a device descriptor after unlinking. Retry only these read operations.
+    const api = this.#api;
+    const [devices, peer] = await this.#withClientToken(token => Promise.all([
+      api.listDevices(token), api.getDeviceDescriptor(token, hostId),
+    ]));
+    if (this.#roomWriter(hostId) !== tunnel || peer.role !== 'host' || peer.deviceId !== hostId
+        || !peer.online || peer.identityKey !== tunnel.hostIdentityKey
+        || !devices.some(d => d.deviceId === hostId && d.membershipId === peer.membershipId)) {
+      throw new RemoteApiError('FORBIDDEN', 'This host is no longer available.');
+    }
+    await tunnel.sendRoomText({ room, text, to });
     return this.state();
   }
 
@@ -989,6 +1064,8 @@ export class RemoteManager extends EventEmitter {
     }
     if (this.#closed) return this.state();
 
+    // What began while the devices were being revoked still saw the account.
+    this.#authGen++;
     this.#store.signedIn = false;
     this.#store.account = null;
     this.#store.provider = null;
@@ -1017,7 +1094,8 @@ export class RemoteManager extends EventEmitter {
 
   // ── HTTP & SSE Route (`/dsh-go/v1/remote-account`) ────────────────────────
 
-  async handle(req, res, url, { send, readJson, error }) {
+  /** `io.isLocal(key)`: whether this request comes from a program of this user on this computer. */
+  async handle(req, res, url, { send, readJson, error, isLocal }) {
     if (req.method === 'GET') {
       if (!url.searchParams.has('watch')) return send(res, 200, this.state());
       res.writeHead(200, {
@@ -1056,8 +1134,15 @@ export class RemoteManager extends EventEmitter {
       if (action === 'pair-start') return send(res, 200, await this.startPairing({ serverUrl: body.serverUrl }));
       if (action === 'pair-confirm') return send(res, 200, await this.confirmPairing({ code: body.code }));
       if (action === 'pair-cancel') return send(res, 200, await this.cancelPairing());
+      if (action === 'enroll-client') {
+        if (!isLocal(body.localKey)) return error(res, 403, 'local-only', 'only the desktop app on this computer may enroll');
+        return send(res, 200, await this.enrollClient(Object(body.device), {
+          serverUrl: body.serverUrl, isGone: () => req.socket.destroyed,
+        }));
+      }
       if (action === 'refresh-hosts') return send(res, 200, await this.refreshHosts());
       if (action === 'connect-host') return send(res, 200, await this.connectHost(body.hostId));
+      if (action === 'room-text') return send(res, 200, await this.#roomText(body));
       if (action === 'disconnect-host') return send(res, 200, this.disconnectHost(body.hostId));
       if (action === 'remove-host') return send(res, 200, await this.removeHost(body.hostId));
       if (action === 'logout') return send(res, 200, await this.logout());

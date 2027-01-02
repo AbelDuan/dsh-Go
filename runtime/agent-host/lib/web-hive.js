@@ -44,6 +44,8 @@ export function createWebHive(dataRoot) {
       const defaults = id ? {} : await hub.peerDefaults.of(agent);
       return request('open', agent, cwd, id, { ...defaults, ...options });
     },
+    // A plugin installed before this could be asked says nothing of it.
+    menu: async agent => (sources.get(agent)?.source.menus ? request('menu', agent) : undefined),
     deliver: (key, id, text, images) => request('deliver', key, id, text,
       images.map(({ name, mediaType, bytes }) => ({ name, mediaType, bytes: bytes.toString('base64') }))),
   };
@@ -65,7 +67,8 @@ export function createWebHive(dataRoot) {
       sessions.set(key, row);
       if (fresh) hub.rooms.resumed(key);
     }
-    hub.rooms.look();
+    // A phone that joined while WebDSH was online hasn't seen the ACP fallback yet.
+    hub.rooms.look({ discover: id === 'dsh' && !sources.has(id) && hub.node.links.size > 0 });
   }
 
   async function start(owner) {

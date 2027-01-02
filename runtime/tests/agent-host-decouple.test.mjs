@@ -244,6 +244,30 @@ test('B3: run.mjs exits immediately when stop file appears before RESTART or dur
   assert.equal(readFileSync(countFile, 'utf8').trim().split('\n').length, 1);
 });
 
+test('run.mjs counts early failures per build when an upgrade races a crash (#4059)', { timeout: 15_000 }, async t => {
+  const root = makeDir(t);
+  const runner = join(root, 'run.mjs');
+  const state = join(root, 'state.json'), trace = join(root, 'trace');
+  const current = { hash: 'new' }, previous = { hash: 'old' };
+  writeFileSync(runner, readFileSync(RUNNER_SRC, 'utf8'));
+  writeFileSync(state, JSON.stringify({ current: previous }));
+  for (const version of [previous, current]) {
+    const bin = join(root, 'versions', version.hash, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'dsh-go-agents.js'), `
+      const fs = require('node:fs'), trace = ${JSON.stringify(trace)}, hash = ${JSON.stringify(version.hash)};
+      const seen = fs.existsSync(trace) && fs.readFileSync(trace, 'utf8').includes(hash);
+      fs.appendFileSync(trace, hash + '\\n');
+      if (seen) process.exit(0);
+      if (hash === 'old') fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(${JSON.stringify({ current, previous })}));
+      process.exit(1);
+    `);
+  }
+  await execFileAsync(process.execPath, [runner], { timeout: 10_000 });
+  assert.deepEqual(readFileSync(trace, 'utf8').trim().split('\n'), ['old', 'new', 'new']);
+  assert.deepEqual(JSON.parse(readFileSync(state, 'utf8')), { current, previous });
+});
+
 test('B3: hub.dispose() releases a permanently hung background detection after the grace timeout', async t => {
   const dataRoot = makeDir(t);
   let entered;
@@ -398,7 +422,14 @@ test('B4: refreshAutostart passes tight timeoutMs to OS login-item tooling', asy
     return { stdin: { end() {} } };
   });
   syncBuiltinESMExports();
-  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  // The tooling is mocked, the entry's file is not: without this, the login item of whoever runs the test points at /fake.
+  const { XDG_CONFIG_HOME } = process.env;
+  process.env.XDG_CONFIG_HOME = makeDir(t);
+  t.after(() => {
+    t.mock.restoreAll(); syncBuiltinESMExports();
+    if (XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME;
+  });
   await refreshAutostart('/fake/run.mjs', { timeoutMs: 1_234 });
   if (process.platform !== 'darwin') {
     assert.ok(seenTimeouts.length >= 1);

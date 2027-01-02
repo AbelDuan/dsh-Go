@@ -29,7 +29,7 @@ Claude、Codex、agy、pi 这些外部 Agent 由一个 **Agent 主机**（hub）
 ```text
 ~/.dsh-go/
   agents/            数据：会话设置、渠道、日志
-    host.json        运行中的主机：地址、令牌、进程号（0600）
+    host.json        运行中的主机：地址、令牌、只给本机程序的密钥、进程号（0600）
   host/              程序，可以整个删掉重装
     run.mjs          守护进程，自启登录项指向它；路径永远不变
     state.json       现在用哪版、上一版是哪版、哪版起不来
@@ -44,6 +44,8 @@ App 自带主机的全部文件（`runtime/agent-host` 就是一个 Flutter 资�
 1. 读一次 `state.json` 和 `host.json`。正在运行而且版本合适就直接连，只花一次往返。
 2. 没有，或者 App 带的更新：把压缩包送过去，解开后由它自己安装、启动。
 3. 主机只监听 `127.0.0.1`，App 在同一条 SSH 连接上另开一条转发去连它，不经过 DSH。
+
+在 POSIX 主机上，如果登录配置在 Agent Host 脚本启动前报 `Bad substitution`，这条连接会改用 `sh -c`，上传时也沿用该模式。脚本已启动时不会重试。
 
 电脑需要 Node.js 22 以上；能跑 DSH 的电脑都满足。
 
