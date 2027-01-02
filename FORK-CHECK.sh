@@ -37,7 +37,7 @@ PY
 }
 A=app/android/app/src/main/kotlin/io/github/ccch1mneyyy/dsh_app
 echo "== 状态条 / 光晕（§1.6 §1.12 §1.13）"
-need app/lib/ui/plugins/native/composer_strip.dart 'AnimatedSwitcher(' 1 'composer_strip 只有一个 AnimatedSwitcher'
+need app/lib/ui/plugins/native/composer_strip.dart 'AnimatedSwitcher(' 0 'composer_strip 不再用 AnimatedSwitcher（上游 2.4 重写）'
 need $A/phone/a11y/EdgeBeamModel.kt 'WIDTH_DP = 8.4f' 1 'beam 宽度 8.4'
 need $A/phone/a11y/EdgeBeamModel.kt 'SQUARE_BELOW_DP = 14f' 1 'beam 方角 14'
 need $A/phone/a11y/EdgeBeamModel.kt 'rim = 0.63f' 1 'beam 暗色 rim 0.63'
