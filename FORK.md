@@ -135,6 +135,21 @@
 - **保障**：`RootRelay.kt` 是我们新增的文件（上游没有），合并不产生冲突；`FORK-CHECK.sh` 加了三项
   （`startServer`、`RETRY_MS`×2、`DshService.kt` 里的 `RootRelay.ensure` 调用），上游改 `DshService` 时会被抓出来。
 
+### 1.24 后台/任务中整进程反复崩溃（桌宠 IME insets 非法调用）（2027-01-03）
+
+- **现象**：任务进行中或 App 在后台时整个进程退出，DSH 引擎随之重启、当前回合中断。
+  2027-01-02 20:32–23:44 崩了 11 次，`/data/system/dropbox/data_app_crash@*.txt` 全是同一堆栈。
+- **根因**：`java.lang.IllegalArgumentException: Unable to query the maximum insets for IME`，
+  `WindowInsets.getInsetsIgnoringVisibility ← l62.h0 ← bs.run`（主线程）。`PetOverlay.refreshIme()`
+  在 `PhoneA11yService.instance == null` 时回退 `imeTopFromMetrics()` →
+  `currentWindowMetrics.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.ime())`。
+  AOSP 对 IME 调 `getInsetsIgnoringVisibility` **按契约直接抛异常**（IME 没有"最大 insets"），
+  `WindowMetrics` 也不提供 IME insets；无障碍服务短暂解绑（A11yKeeper 重绑、shell 开关无障碍）时一刷就崩。
+- **修法**：`refreshIme()` 只读无障碍窗口列表（`imeTopFromService()`），删掉 `imeTopFromMetrics()`；
+  无障碍断开时键盘位置就是未知（`null`），不再用 WindowMetrics 猜。改在 `pet/PetOverlay.kt`。
+- **保障**：`FORK-CHECK.sh` 新增两项：`getInsetsIgnoringVisibility(WindowInsets.Type.ime())` 计数为 0、
+  `imeTop = imeTopFromService()` 计数为 1；上游若改回该调用会直接 FAIL。
+
 ## 2. 上游更新后怎么合
 
 1. **不需要再点 Sync fork**：`AbelDuan/dsh-go-ci` 里的 **Sync upstream into custom** 会自己跑
@@ -180,7 +195,8 @@ git push origin custom
    峰值没有独立常量名，只能按数值核对。
 4. `pet/OverlayPolicy.kt` 里保留 `locked` 字段、`rule()` 中 `locked → hidden("locked")` 在 `!interactive`
    之前；`PetOverlay` 里保留 `interactive()`（只判屏幕）与 `locked()`（判钥匙锁）分开。
-5. `PetOverlay` 的键盘避让：`refreshIme()` 单一来源、`clearOfIme()`/`usableArea()`、
+5. `PetOverlay` 的键盘避让：`refreshIme()` 单一来源（**只读 `imeTopFromService()`**，不得出现
+   `getInsetsIgnoringVisibility(Type.ime())`，见 §1.24）、`clearOfIme()`/`usableArea()`、
    `onObstaclesChanged()`，以及 `PhoneA11yService` 的 `TYPE_WINDOWS_CHANGED` 里那一行调用。
 6. `PhoneA11yService.onConfigurationChanged` 里保留 `invalidateOverlayWindowContext()`。
 7. `OverlayPolicy.kt` 的 `locked` → `PetOverlay.locked()`（`KeyguardManager.isKeyguardLocked`）、
@@ -235,7 +251,7 @@ git push origin custom
 19. **`app/lib/app.dart` + `app/lib/ui/shell/narrow_pane_guard.dart`（§1.22）**：`MaterialApp.builder` 里
     `MirroredSideInsets(child: NarrowPaneGuard(child: child!))` 两处（ohos 分支与非 ohos 分支）；新文件
     上游没有，建 tree 时要带。
-21. **合并后一律跑 `bash FORK-CHECK.sh`**（39 项，§1.1–§1.23 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修，
+21. **合并后一律跑 `bash FORK-CHECK.sh`**（41 项，§1.1–§1.24 全覆盖）。全 PASS 再出包；FAIL 的那条按 §1 对应小节修，
     并且**把新增的判定串补进 `FORK-CHECK.sh`**——它和这份文档是同一套事实的两个面。
 22. **root shell 后端（v2.2.0 起）**：`phone/shell/ShellRootBackend.kt`、`AndroidShellController.kt`、`PhonePlugin.kt`、
     `ShellProtocol.kt`、`android_shell_channel.dart`、`android_shell_page.dart` 与对应测试全部取上游——上游已有
@@ -304,6 +320,8 @@ git push origin custom
 | 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/OverlayPolicy.kt` | `"locked"` | 1 | 锁屏短语 |
 | 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/PetOverlay.kt` | `marginX = 0` | 5 | 吸附 marginX=0 |
 | 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/PetOverlay.kt` | `gap, usableArea()` | 1 | liftAsk 用 usableArea |
+| 宠物（§1.24） | `$A/pet/PetOverlay.kt` | `getInsetsIgnoringVisibility(WindowInsets.Type.ime())` | 0 | 不得对 IME 调非法 insets API |
+| 宠物（§1.24） | `$A/pet/PetOverlay.kt` | `imeTop = imeTopFromService()` | 1 | IME 只读无障碍窗口列表 |
 | 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/EdgeSnap.kt` | `FLING_PX_PER_S` | - | 甩动阈值 |
 | 宠物（§1.2 §1.4 §1.8 §1.9 §1.14） | `$A/pet/EdgeSnap.kt` | `aboveIme` | - | 键盘上方 |
 | 高 RTT（§1.15） | `runtime/direct/proot-dns.mjs` | `setDefaultAutoSelectFamilyAttemptTimeout(1500)` | 1 | proot-dns 1500 |
@@ -430,4 +448,3 @@ cp app-arm64-release.apk /data/local/tmp/dshgo.apk && pm install -r -d /data/loc
 
 注意：`android_shell` 工具对带 APK 路径的 `pm install` 一律返回 `invalidArguments`，装机要走
 `~/.dsh/root-relay/rsh`。
-
