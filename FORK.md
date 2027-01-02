@@ -5,12 +5,12 @@
 本仓库只做一件事：**在上游之上叠一组本机（Xiaomi 折叠屏 2608BPX34C / Android 17 / HyperOS 4）的修复**，
 并且让上游更新时可以合并，而不是重新打补丁。
 
-| 分支 | 内容 | 当前（2027-01-02 核对） |
+| 分支 | 内容 | 当前（2027-01-03 核对） |
 | --- | --- | --- |
-| `main` | 上游镜像，只同步，不放任何本地修改 | `da529134fc`（= 上游 `main`，01-02 09:32Z）|
-| `custom` | 默认分支 = `main` + 本 fork 的修复 | 合并提交 `ce1cbf997e`（§1.1–§1.23；已合并 v2.4.0），收尾 `dffcd9d2f3` / `18188c23d3` / `7fa3df4a1d` |
+| `main` | 上游镜像，只同步，不放任何本地修改 | `813e9cddea`（= 上游 `main`，01-02 16:05Z）|
+| `custom` | 默认分支 = `main` + 本 fork 的修复 | 合并提交 `eb259ca054`（§1.1–§1.24；已合并 v2.4.0 之后 8 提交），收尾 `274487e9e8` / `25f2d64b6e` |
 
-**上游状态（2027-01-02 核对）**：最新 **release v2.4.0**（2027-01-01 15:49Z，`update.json` `2.4.0+101012312`）；上游 `main` 到 01-02 09:32Z `da529134fc`（v2.4.0 之后又 5 个提交）。CI 自动同步 12-31 与 01-01 两次都失败（19 个冲突文件），手工合并 `ce1cbf997e`、版本码固定 `101012312`（`dffcd9d2f3`），`compare/main...custom` = behind 0。合并后构建：先修 build.yml 的 composer_strip 断言（上游重写后 0 个 `AnimatedSwitcher`）、把 termux 源里下架的 proot 跟到 `5.1.107.107`（`18188c23d3`）、修 8 处合并解冲突的换行/智能转换（`7fa3df4a1d`）；run `53286246895`（第 2 次尝试，首次卡在已知偶发的 `:app:packageArm64Release`）成功：APK 290,557,240 B，sha256 `df98455b…cea6d58`，已验签 CN=dsh-go。
+**上游状态（2027-01-03 核对）**：最新 **release v2.4.0**（2027-01-01 15:49Z，`update.json` `2.4.0+101012312`）；上游 `main` 到 01-02 16:05Z `813e9cddea`（v2.4.0 之后 8 个提交：hive 派活/忙时消息、CI 分片）。`dsh-go-ci` sync run `53322577954` 已把 `main` 快进并把 `813e9cddea` 合入 `custom`（merge `eb259ca054`，无冲突，behind 0 / ahead 139），版本码固定 `101012312` 不变。§1.24 修复 `274487e9e8` + `25f2d64b6e`，FORK-CHECK 42/42。构建 run `53323789210` 成功：APK 290,757,709 B，sha256 `9ddab99b…9d2cdfd`，已验签 CN=dsh-go。
 
 > **硬规则（用户 2026-11-26）**：**动任何代码之前先查上游**。先
 > `GET /repos/AbelDuan/dsh-Go/compare/<upstream-main>...<custom>` 看 `behind_by`，
@@ -23,10 +23,10 @@
 > release，**相同就什么都不做**（连 sync 都不用跑）；出现新版本号才按 §2.1 合并出包。
 > 理由：一次几百个提交的合并要花 40 分钟以上，且上游随时还会再推，追 `main` 没有终点。
 
-**本机装机**：`versionCode 101012312` / `versionName 2.4.0`（2027-01-02 19:24:52，含 1.1–1.23 全部修复合并到 2.4.0），
-归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/101012312-240/`。`pm install` Success，重开 App 启动正常；
+**本机装机**：`versionCode 101012312` / `versionName 2.4.0`（2027-01-03 00:58:38，含 1.1–1.24 全部修复 + v2.4.0 之后 8 个上游提交），
+归档 `/sdcard/Download/DSH-Go/builds/dsh-Go/101012312-240-imefix/`（sha256 `9ddab99b…9d2cdfd`）。§1.24 回归测试通过（见 §1.24）；
 `files/runtime/rootfs/opt/dsh-go/direct/proot-dns.mjs` 里 `setDefaultAutoSelectFamilyAttemptTimeout(1500)` 在位，`rsh` 仍为 uid 0。
-旧版归档：`12231812-233`（2.3.3）、`12231113-232`（2.3.2，未装）、`12202012-220`、`12171406-210`、`12140330-192`、`12130122`。
+旧版归档：`101012312-240`（2.4.0 首版）、`12231812-233`（2.3.3）、`12231113-232`（2.3.2，未装）、`12202012-220`、`12171406-210`、`12140330-192`、`12130122`。
 
 ---
 
@@ -151,6 +151,11 @@
 - **保障**：`FORK-CHECK.sh` 新增三项：`getInsetsIgnoringVisibility(WindowInsets.Type.ime())` 计数为 0、
   `val i = m.windowInsets.getInsets(WindowInsets.Type.ime())` 与 `else imeTopFromMetrics()` 计数各为 1；
   上游若改回非法调用会直接 FAIL。
+- **验证（2027-01-03 01:04，`101012312-240-imefix`）**：解锁并切到设置页，`DshPet: overlay shown: active`；
+  连续 14 次检查并从 `enabled_accessibility_services` 去掉 DSH，`DshA11y` 出现三段无服务窗口
+  （最短 28 ms；后两段约 4 s（01:04:24.560→01:04:28.605）与 10 s（01:04:28.753→01:04:38.801），桌宠 2 s 轮询照常）。
+  进程 PID 11993 全程不变、`data_app_crash` 数 63→63、`logcat` 无 `FATAL EXCEPTION`；
+  之后无障碍列表、`screen_off_timeout=60000` 与 DSH 前台都已还原。
 
 ## 2. 上游更新后怎么合
 
@@ -395,6 +400,14 @@ pm install -r -d /data/local/tmp/dshgo.apk
 rm -f /data/local/tmp/dshgo.apk
 ```
 
+> 2027-01-03 实测：本机 00:51–00:56 用 root（`rsh` → `u:r:ksu:s0`）跑 `pm install` / `pm install-commit`
+> 都报 `cmd: Failure calling service package: Failed transaction (2147483646)`（BR_FAILED_REPLY，`-1`），
+> 而 `cmd package list` / `install-create` 正常。改走 **uid 2000**：
+> `su 2000 -c "cmd package install-create -r -S <bytes>"` →
+> `su 2000 -c "cmd package install-write -S <bytes> <sid> base <apk>"`（APK 先 `chmod 644`）→
+> `su 2000 -c "cmd package install-commit <sid>"` 成功（`lastUpdateTime=2027-01-03 00:58:38`）。
+> 安装会杀 App 进程：commit 放 `setsid` 脚本里脱离会话跑，结束后再 `am start -n <launcher>` 拉起 App。
+
 ---
 
 ## 5. 别用旧快照改文件
@@ -410,6 +423,7 @@ CI 报 `CompanionScreenBridge.kt:118 Too many arguments`。
 
 | 时间 | 上游 | 结果 |
 | --- | --- | --- |
+| 2027-01-03 | `813e9cddea`（v2.4.0 + 8 提交） | 先提交 §1.24 修复 `274487e9e8`（桌宠 `imeTopFromMetrics` 的 `getInsetsIgnoringVisibility(Type.ime())` 必崩）→ `dsh-go-ci` sync run `53322577954` 把 `main` 快进到 `813e9cddea` 并把 `813e9cddea` 合入 `custom`（merge `eb259ca054`，双父 `274487e9e8` + `813e9cddea`，无冲突，behind 0 / ahead 139；新增 hive 派活/忙时消息与 CI 分片）→ `25f2d64b6e` 保留 WindowMetrics 兜底并改用 `getInsets(Type.ime())`，FORK-CHECK 42/42。`upstream-version.txt` 仍为 `101012312`（上游无新 release）。构建 run `53323789210` 成功：APK 290,757,709 B，sha256 `9ddab99b…9d2cdfd`，CN=dsh-go。2027-01-03 00:58:38 装机 `101012312` / `2.4.0`。装机后 §1.24 回归：无障碍断开的 4 s 与 10 s 窗口内桌宠照常轮询、进程不崩。 |
 | 2027-01-02 | `da529134fc`（v2.4.0） | 合并提交 `ce1cbf997e`（双父：custom `3d5368c5` + upstream main `da529134f`，含 v2.4.0 与之后 5 个提交；上游自 12-27 起 13 个提交 / 3941 个 blob 变化）。双方都改过的 blob 37 个：19 个文件有冲突，手工解决——`MainActivity.kt` 上游 `uiFrameRateCompatibility` 接入 TextureView 投票；`PetOverlay.kt` 3 处（保留 `imeTop/imeReadAt` + 用上游 `menuMode`/`pixelBody`；`dockedRest` 保留 `marginX = 0` 与 `clearOfIme`；`liftAsk(top)` 用 `usableArea()`）；`PhoneCore.kt` 用上游 Either API 重放 `alwaysAllowEnabled`、锁屏放行 `wakesWhileLocked`；`PhoneTaskSessions.kt` 重放 `reclaimIdleMain`；`PhoneGuest.kt`/`PhoneToolCatalog.kt` 取上游措辞 + 保留「始终允许」；`EdgeBeam.kt` 双方新增并存（`round`/`insetRadii` + cursor）；`PhoneA11yService.kt` 两个 import 都留；`OverlayMachineTest.kt` 上游 3 个新测试 + fork 的 immersive 测试；`app.dart` 取上游 `AppMessenger`/`appOperatingSystem`，两处补回 `NarrowPaneGuard`；`chat_screen.dart` 只留 `TasksDockSlot`（上游把 `ActivityStripSlot` 移到了下面）；`composer_strip.dart`、`docs/design/pets.md` 取上游；6 个 l10n arb + 7 个 gen 按 §2.12 从上游重放 `dockTasks*`。18 个 clean 三方合并。`composer_strip` 上游删光了 `AnimatedSwitcher` → FORK-CHECK/CI 断言 1→0。`upstream-version.txt` → `101012312`。FORK-CHECK 39/39。合并后构建失败 4 次：`53283525160`（build.yml 仍断言 1 个 AnimatedSwitcher）、`53283698034`（termux 把 proot 5.1.107.106 下架 404）、`53284409680`（Kotlin 报 8 处合并换行/智能转换问题）、`53286246895` 首跑卡在偶发 `:app:packageArm64Release`；重跑 `53286246895` 第 2 次成功（APK 290,557,240 B，sha256 `df98455b…cea6d58`，已验签 CN=dsh-go）。2027-01-02 19:24:52 装机 `101012312` / `2.4.0`：`pm install` Success，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 1500 在位。 |
 | 2026-12-29 | 无新 release（仍 v2.3.3） | 上游恢复可访问（12-23 曾 404）。确认 latest release = v2.3.3，`update.json` = `2.3.3+12231739`；`main` = `8d197d8a9f` 已由 CI 12-28 自动合入 custom（`02d3a5a2b8`，behind 0 / ahead 129）。把 `upstream-version.txt` 从推定的 12231812 更正为 `12231739`；未改代码、未重新构建。 |
 | 2026-12-23（2.3.3） | `da15c4d81b`（v2.3.3） | CI 自动同步（Sync upstream into custom）10:30 UTC 把 upstream main `da15c4d8` 合进 custom，合并提交 `6c7301b8c4`（无冲突）；`upstream-version.txt` → `12231812`（`12a93cae1b`）。上游仓库 `ccch1mneyyy/dsh-Go` 随后 404（账号/仓库不可见），版本码按发布提交时间推定。构建 run `51321349626` 成功（APK 288,542,608 B，sha256 `092fc062…cd8243`，已验签 CN=dsh-go）。2026-12-23 20:02:46 装机 `12231812` / `2.3.3`：`pm install` Success，App 自动重开正常，`rsh` uid 0，`proot-dns.mjs` 1500 在位。 |
