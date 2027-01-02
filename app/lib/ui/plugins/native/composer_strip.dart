@@ -377,7 +377,8 @@ class _ComposerStripSlotState extends ConsumerState<ComposerStripSlot> {
     final index = found < 0 ? 0 : found;
     if (ready.isNotEmpty) _last = ready[index];
     final last = _last;
-    final open = widget.visible && ready.isNotEmpty;    return RiseReveal(
+    final open = widget.visible && ready.isNotEmpty;
+    return RiseReveal(
       open: open,
       child: last == null
           ? const SizedBox(width: double.infinity)

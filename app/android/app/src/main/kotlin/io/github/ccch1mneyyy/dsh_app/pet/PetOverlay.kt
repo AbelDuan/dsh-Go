@@ -206,7 +206,8 @@ internal object PetOverlay {
     private var imeTop: Int? = null
     private var imeReadAt = 0L
     private var menuMode = PetMenuMode.PET
-    private val companionResident get() = menuMode.resident    private var companionName = "Companion"
+    private val companionResident get() = menuMode.resident
+    private var companionName = "Companion"
     private var companionBubble: PetBubble? = null
     private var companionDisplayedId: String? = null
     /** The reply the body has already reacted to: once per reply, when the stage could take it. */
@@ -2674,7 +2675,8 @@ internal object PetOverlay {
         // Upstream's `gap`, but against the area the keyboard leaves: taking
         // `safeArea()` here (upstream) would put the bar back under the keyboard (§1.8).
         val gap = ctx.dp(8f)
-        val y = AskPlace.lift(askY, v.height, top, gap, usableArea(), edge(ctx))        if (y == p.y) return
+        val y = AskPlace.lift(askY, v.height, top, gap, usableArea(), edge(ctx))
+        if (y == p.y) return
         p.y = y
         update(v, p)
     }

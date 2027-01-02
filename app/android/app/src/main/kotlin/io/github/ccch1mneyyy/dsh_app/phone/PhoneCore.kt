@@ -1789,9 +1789,10 @@ class PhoneCore(
         var requestedApp = selectedApp
         when (name) {
             PhoneToolCatalog.ANDROID_SHELL -> {
-                val parsed = PhoneAndroidShell.parse(a)
-                if (parsed is Either.Left) return Either.Left(Out(Json.write(parsed.value), error = true))
-                val shell = parsed.value
+                val shell = when (val parsed = PhoneAndroidShell.parse(a)) {
+                    is Either.Left -> return Either.Left(Out(Json.write(parsed.value), error = true))
+                    is Either.Right -> parsed.value
+                }
                 // The same allow-list `PhoneAndroidShell.run` applies: preparing a tool call must not
                 // refuse the commands that lift the lock, or that gate never runs (2026-12-13).
                 if (env.isLocked() && !PhoneAndroidShell.wakesWhileLocked(shell.command)) return Either.Left(Out(

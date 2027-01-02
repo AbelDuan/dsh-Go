@@ -823,7 +823,8 @@ class PhoneTaskSessions(
                     reclaimIdleMain(task)
                     val blockers = mandatoryBlockers(task, needed, known, unknown)
                     val backgroundFull = needsBackgroundSlot(task, needed) && heldSlotCount() >= limit
-                    if (blockers.isEmpty() && !backgroundFull) return acquire()                    // Zero means unavailable for new slots, never a zero-threshold waiting cycle.
+                    if (blockers.isEmpty() && !backgroundFull) return acquire()
+                    // Zero means unavailable for new slots, never a zero-threshold waiting cycle.
                     if (closedWaitSetContains(task, limit))
                         return "屏幕或应用资源形成等待环，本次没有操作。请结束或交还另一任务占用的资源后重试。" // l10n:keep agent resource result
                     val left = until - clock()

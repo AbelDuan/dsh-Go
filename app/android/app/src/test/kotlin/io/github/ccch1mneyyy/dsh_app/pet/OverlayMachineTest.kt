@@ -79,7 +79,8 @@ class OverlayMachineTest {
         assertEquals(Visibility.SHOWN, back.visibility)
         assertEquals("done-1", back.bubble?.id)
         // Bubble gone, still full screen: away again.
-        assertEquals(Visibility.HIDDEN, m.decide(t0 + 9_000).visibility)    }
+        assertEquals(Visibility.HIDDEN, m.decide(t0 + 9_000).visibility)
+    }
 
     @Test fun hiddenWhileTheAppIsOnScreen() {
         val m = OverlayMachine().apply { enabled = true; canHost = true; hasPet = true }

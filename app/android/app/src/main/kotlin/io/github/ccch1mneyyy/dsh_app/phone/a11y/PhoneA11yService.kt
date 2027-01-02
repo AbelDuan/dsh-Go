@@ -21,7 +21,9 @@ import android.util.Log
 import android.view.Display
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
-import io.github.ccch1mneyyy.dsh_app.pet.PetOverlayimport io.github.ccch1mneyyy.dsh_app.phone.CompanionImageLimitsimport io.github.ccch1mneyyy.dsh_app.phone.PhoneRegistry
+import io.github.ccch1mneyyy.dsh_app.pet.PetOverlay
+import io.github.ccch1mneyyy.dsh_app.phone.CompanionImageLimits
+import io.github.ccch1mneyyy.dsh_app.phone.PhoneRegistry
 import io.github.ccch1mneyyy.dsh_app.phone.PhoneTasks
 import io.github.ccch1mneyyy.dsh_app.pet.ImmersiveWatch
 import android.view.accessibility.AccessibilityWindowInfo

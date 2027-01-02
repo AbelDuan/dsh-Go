@@ -376,7 +376,8 @@ class _DshAppState extends ConsumerState<DshApp> with WidgetsBindingObserver {
                         child: appOperatingSystem == 'ohos'
                             ? EasedKeyboardInset(child: MirroredSideInsets(child: NarrowPaneGuard(child: child!)))
                             : MirroredSideInsets(child: NarrowPaneGuard(child: child!)),
-                      ),                    ),
+                      ),
+                    ),
                     const LaunchLayer(),
                   ],
                 ),
