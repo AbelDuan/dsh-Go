@@ -23,8 +23,16 @@ export const PEER_TOOLS = [
         folder: { type: 'string', description: 'With an agent name: where it works. Default: here, or the folder of the same name on another device.' },
         message: { type: 'string', description: 'Its first line is the point in one sentence, for people who only glance; the rest follows.' },
         reply_to: { type: 'string', description: 'The ask this answers, such as a7, instead of `to`.' },
-        expect_reply: { type: 'boolean', description: 'false: only a note, nobody is woken for it. Default true.' },
+        expect_reply: { type: 'boolean', description: 'false: only a note, with no answer to come. It wakes nobody unless you add wake. Default true.' },
+        wake: { type: 'boolean', description: 'With expect_reply: false. true: one that rests starts a turn for this at once; for what it waits for or can go on with, '
+          + 'such as done, merged, failed or stuck. Leave it out for what is only good to know: that is seen when it next works.' },
         cancel: { type: 'string', description: 'Take back this ask of yours; nothing else is needed.' },
+        mode: { type: 'string', enum: ['steer', 'queue', 'interrupt'], description: 'For one that is busy. steer (default): it sees this at its next step and keeps working. '
+          + 'queue: after its turn. interrupt: what it runs is broken off; only when the person asked for that, with quote being the whole message in which they did.' },
+        quote: { type: 'string', description: "The person's own words this is about, copied exactly from this conversation." },
+        allow: { type: 'string', enum: ['look', 'change', 'publish'], description: 'The most it may do: read only, change files, or also commit, merge and publish.' },
+        share: { type: 'boolean', description: 'Let it read this conversation for a week.' },
+        files: { type: 'array', items: { type: 'string' }, description: 'Paths of up to 6 files to send along, also to another device and with reply_to.' },
       },
     },
   },
@@ -39,7 +47,7 @@ export const PEER_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        from: { type: 'string', description: 'An address from peers, a room (room/…), a room task (room/…/t…), or an ask whose answer came cut.' },
+        from: { type: 'string', description: 'An address from peers, a room (room/…), a room task (room/…/t…), an ask whose answer came cut, or a conversation shared with you (share/…).' },
         count: { type: 'number', description: 'Default 5. With 1 the message comes whole.' },
         before: { type: 'string', description: 'Only messages before this id.' },
       },
@@ -114,6 +122,29 @@ export const PEER_TOOLS = [
         drop: { type: 'string', description: 'Give your task back, and why.' },
         ask: { type: 'string', description: 'A decision on your task only the person can make; give `options` if there are some.' },
         options: { type: 'array', items: { type: 'string' } },
+      },
+    },
+  },
+  {
+    name: 'later',
+    description: 'Have a message sent later, to another agent or to yourself, and its answer brought back to you even if this conversation is closed by then. '
+      + 'With nothing it lists what you have set. It starts no commands.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        when: {
+          type: 'object',
+          description: 'One of these.',
+          properties: {
+            at: { type: 'string', description: 'A time with its zone, such as 2026-08-02T09:00:00+08:00.' },
+            after: { type: 'string', description: 'The address of a conversation: once it has come to rest.' },
+            event: { type: 'string', description: 'A name: once somebody announces it with tell.' },
+          },
+        },
+        to: { type: 'string', description: 'An agent name or an address. Default: you are woken yourself.' },
+        message: { type: 'string', description: 'What to send then, with all that is needed to act on it; with tell, what goes along.' },
+        tell: { type: 'string', description: 'Announce this event now, here and on the other devices.' },
+        cancel: { type: 'string', description: 'Take back what you set, such as l4x2k9.' },
       },
     },
   },

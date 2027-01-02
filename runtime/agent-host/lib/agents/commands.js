@@ -4,6 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { BadAnswer } from './asks.js';
 import { AgentError } from './hub.js';
+import { shareOf } from './peer-with.js';
 import { MADE_WINDOW } from './room-files.js';
 
 const MAX_MESSAGE = 4 * 1024 * 1024;
@@ -197,8 +198,9 @@ export function createAgentCommands(hub, {
     async 'room-say'(message) {
       const text = str(message.text, 100_000);
       if (!text?.trim()) throw bad('text is required');
-      // `files`: [{name, mediaType, data}] with base64 data (room-files.js). An older host does not read them.
-      await hub.rooms.say({ room: str(message.room, 64), to: str(message.to, 128), text, ...(message.files === undefined ? {} : { files: message.files }) });
+      if (message.mode !== undefined && !['steer', 'queue', 'interrupt'].includes(message.mode)) throw bad('mode is steer, queue or interrupt');
+      // `files`: [{name, mediaType, data}] with base64 data (room-files.js). An older host does not read them, nor `mode`.
+      await hub.rooms.say({ room: str(message.room, 64), to: str(message.to, 128), text, ...(message.mode === undefined ? {} : { mode: message.mode }), ...(message.files === undefined ? {} : { files: message.files }) });
       return {};
     },
     // The bytes of a file said in a room, from the host that kept them.
@@ -221,6 +223,22 @@ export function createAgentCommands(hub, {
       if (!Number.isSafeInteger(offset) || offset < 0) throw bad('offset must be a non-negative integer');
       if (!Number.isSafeInteger(length) || length < 0 || length > MADE_WINDOW) throw bad(`length must be an integer from 0 to ${MADE_WINDOW}`);
       return fitting(message, await hub.rooms.madeRead({ room, task, path, asset, offset, length }), 'too-large', 'file');
+    },
+    // A window of a file another agent handed to one here (peer-files.js); `length: 0` only tells about it.
+    async 'hand-read'(message) {
+      const { ref, offset, length } = message;
+      if (!Number.isSafeInteger(offset) || offset < 0) throw bad('offset must be a non-negative integer');
+      if (!Number.isSafeInteger(length) || length < 0 || length > MADE_WINDOW) throw bad(`length must be an integer from 0 to ${MADE_WINDOW}`);
+      if (!hub.peers) throw new AgentError('unsupported', 'this host keeps no files');
+      return fitting(message, await hub.peers.files.open(ref, { offset, length }), 'too-large', 'file');
+    },
+    // Ends what `send` shared with another agent (peer-shares.js); one that is over already is no error.
+    async 'share-stop'(message) {
+      const share = shareOf(message.share);
+      if (!share) throw bad('share is required');
+      if (!hub.peers) throw new AgentError('unsupported', 'this host shares no conversations');
+      await hub.peers.shares.stop(share.id);
+      return {};
     },
     async 'room-earlier'(message) {
       return hub.rooms.earlier({ room: str(message.room, 64), epoch: message.epoch, before: message.before });
@@ -246,6 +264,14 @@ export function createAgentCommands(hub, {
     },
     async 'room-stop'(message) {
       await hub.rooms.stop({ room: str(message.room, 64) });
+      return {};
+    },
+    // `later`, not `id`: `id` is the channel request's own.
+    async 'later-cancel'(message) {
+      const later = str(message.later, 64);
+      if (!later) throw bad('later is required');
+      if (!hub.peers) throw new AgentError('unsupported', 'this host keeps nothing for later');
+      await hub.peers.later.cancel(later);
       return {};
     },
     async 'room-seat-mode'(message) {
@@ -555,6 +581,8 @@ export function createAgentCommands(hub, {
       const text = str(message.input?.text, 1024 * 1024);
       const clientMessageId = str(message.input?.clientMessageId, 256);
       if (text === undefined || !clientMessageId) throw bad('input.text and input.clientMessageId are required');
+      // Clients show an input under such an id as words of another agent, with what this host says came along.
+      if (clientMessageId.startsWith('peer-')) throw bad('clientMessageId is reserved');
       const placement = PLACEMENTS.has(message.placement) ? message.placement : 'turn';
       const images = message.input.images;
       return hub.submit(str(message.key, 1024) ?? '', { text, clientMessageId, ...(images === undefined ? {} : { images }) }, placement);

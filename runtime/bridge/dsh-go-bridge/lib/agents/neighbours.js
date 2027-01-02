@@ -11,13 +11,24 @@
 //   {answer: id, state, text, spent}                  how it ended
 //   {withdraw: id}                                    nothing is needed any more
 //   {note, from, label, to, folder}                   a note
+//   `with` on any of these three                      what goes along with it (peer-with.js)
+//   {stored: ref, sha256} | {unstored: ref, text}     a file that came with one is checked and kept, or why not
+//   {read: id, share, count, before}                  what was said in this conversation you shared with us?
+//   {readOf: id, text | content | failed}             that, or an error code
 //   {menu: id, agent, refresh, lang}                  what can this agent of yours be set up with?
 //   {menuOf: id, text | content | failed}             its option lists, or an error code
 //   {room: {...}}                                     about a room both are in (rooms.js)
-// Sessions do not outlive their host's run, and neither do asks: a host that comes back
-// as another node has forgotten them, and whoever waits is told.
+//   {event, text, from}                               somebody announced it (later.js)
+//   {post: id, ...}                                   any of the first ones, kept on disk until it is {posted: id} (post-line.js)
+// Between hosts that both know `post`, what is said goes on when one of them comes back as another
+// node. An older host has forgotten it then, and whoever waits is told.
+import { cleanCard } from './device-card.js';
 import { AgentError } from './errors.js';
 import { PeerBodies } from './peer-bodies.js';
+import { shareError } from './peer-shares.js';
+import { arrivedWith, plain } from './peer-with.js';
+import { PeerError } from './peers.js';
+import { PostLine } from './post-line.js';
 
 const LOST = 30 * 60_000;
 // A phone can join the mesh before it publishes its directory. As in HiveWatch,
@@ -26,6 +37,7 @@ const DIRECTORY_RETRY = [2_000, 5_000, 10_000];
 
 // Longer than the other host allows its agent, so that its own answer arrives first.
 const MENU_MS = 50_000, MENU_TEXT = 1024 * 1024, MENU_ROWS = 1000;
+const READ_MS = 30_000;
 const MENU_FAILURES = new Set(['login-required', 'not-installed', 'model-list-timeout', 'model-list-failed', 'unsupported', 'unknown-backend']);
 
 const cut = (value, max) => (typeof value === 'string' ? value.slice(0, max) : undefined);
@@ -65,6 +77,9 @@ export class Neighbours {
   #menu;
   #asked = 0;
   #seen = new Map(); // node id -> { node, host, feed, inbox, reached, timer }
+  #handing = new Map(); // ref of a file on its way to another host -> { node, done, fail }
+  #arriving = new Map(); // our ask -> stops the files that come with its answer
+  #line; // what is kept on disk between us and hosts that do so too
   #hosts = new Map(); // host id -> what is known of it: { id, name, agents, at: the entry above }
 
   constructor({ node, peers, rooms, logger, menu }) {
@@ -75,6 +90,7 @@ export class Neighbours {
     this.#logger = logger;
     this.#menu = menu;
     peers.others = rooms.others = this;
+    if (peers.post) this.#line = new PostLine({ post: peers.post, peers, others: this, logger, take: (...args) => this.#take(...args) });
     node.onMessage = (from, body) => void this.#heard(from, body);
     node.onNodes = cards => this.#look(cards);
   }
@@ -92,7 +108,7 @@ export class Neighbours {
   #look(cards) {
     for (const id of cards.keys()) {
       if (id === this.#node.id || this.#seen.has(id)) continue;
-      const entry = { node: id, reached: false, pending: new Map(), queues: new Map(), receipts: new Map(), menus: new Map() };
+      const entry = { node: id, reached: false, pending: new Map(), queues: new Map(), receipts: new Map(), menus: new Map(), reads: new Map() };
       this.#seen.set(id, entry);
       this.#rooms.look?.({ discover: true });
     }
@@ -108,7 +124,7 @@ export class Neighbours {
         entry.timer = setTimeout(() => this.#forget(entry), LOST).unref?.();
       }
       else if (!entry.feed) this.#watch(entry);
-      if (entry.host) queueMicrotask(() => this.#rooms.reachChanged(entry.host, reached));
+      if (entry.host) queueMicrotask(() => { this.#rooms.reachChanged(entry.host, reached); this.#peers.later?.look(); });
     }
   }
 
@@ -135,10 +151,14 @@ export class Neighbours {
         const nextSessions = here.sessions ?? [];
         const freed = before === entry && prev?.sessions?.some(old => old.room && (old.busy || old.waiting)
           && !nextSessions.some(cur => cur.room === old.room && cur.seat === old.seat && (cur.busy || cur.waiting)));
-        this.#hosts.set(here.id, { id: here.id, name: here.name, agents: here.agents ?? [], sessions: nextSessions, features: here.features, at: entry });
+        this.#hosts.set(here.id, { id: here.id, name: here.name, agents: here.agents ?? [], sessions: nextSessions, features: here.features, card: cleanCard(here.card), at: entry });
         entry.inbox ??= this.#node.listen(entry.node);
-        if (before !== entry) queueMicrotask(() => this.#rooms.reachChanged(here.id, true));
+        if (before !== entry) {
+          this.#peers.post?.met(here.id);
+          queueMicrotask(() => this.#rooms.reachChanged(here.id, true));
+        }
         else if (freed) queueMicrotask(() => this.#rooms.hostIdle?.(here.id));
+        this.#peers.later?.look();
       }
       if (room && deleted) this.#rooms.joinIfKnown?.(room, entry.node);
       else if (room && nodes?.includes(this.#rooms.self)) this.#rooms.join(room, entry.node, sync === 1);
@@ -154,14 +174,16 @@ export class Neighbours {
   }
 
   #away(entry) {
-    for (const { fail } of entry.menus.values()) fail('device-away');
+    for (const { fail } of [...entry.menus.values(), ...entry.reads.values()]) fail('device-away');
   }
 
-  /** It is away for good, or back as another node: what was asked there is lost. */
+  /** It is away for good, or back as another node: what only its run knew is lost. */
   #forget(entry) {
     this.#stop(entry);
     this.#rooms.nodeGone?.(entry.node);
     this.bodies.forget(entry.node);
+    this.#peers.files?.forget(entry.node);
+    for (const [ref, { node }] of this.#handing) if (node === entry.node) this.#unhand(ref, 'the other device is out of reach');
     // The same boot must never send a position twice, even after a long absence.
     const feed = this.#node.feeds.get(`to/${entry.node}`);
     if (feed) feed.trim(feed.head);
@@ -170,7 +192,7 @@ export class Neighbours {
     const { name } = this.#hosts.get(entry.host);
     this.#hosts.delete(entry.host);
     const why = `${name} is out of reach`;
-    this.#peers.lost(entry.host, why);
+    (this.#peers.post ?? this.#peers).lost(entry.host, why);
     this.#rooms.hostLost?.(entry.host, why);
   }
 
@@ -204,6 +226,11 @@ export class Neighbours {
       .flatMap(({ id: host, name, agents }) => agents.map(({ id, label }) => ({ id: `${id}@${host}`, agent: id, label, host, on: name })));
   }
 
+  /** What the devices that can be reached now are and can build, as far as they tell. */
+  cards() {
+    return [...this.#hosts.values()].filter(({ id, card }) => card && this.reaches(id)).map(({ id: host, card }) => ({ host, card }));
+  }
+
   /** Known conversations on reachable hosts, for `peers` discovery. */
   sessions() {
     return [...this.#hosts.values()].filter(({ id }) => this.reaches(id))
@@ -219,8 +246,8 @@ export class Neighbours {
     const label = there.startsWith('room/') ? this.#rooms.labelOf(there) : known.agents.find(({ id }) => id === agent)?.label;
     // What its host last told of it, as far as it tells: whether it works, and on what.
     const [, room, seat] = /^room\/([^/]+)\/(.+)$/.exec(there) ?? [], session = known.sessions.find(each => (room ? each.room === room && each.seat === seat : each.key === there));
-    const { busy, waiting, doing, still, mode, model, effort, syntheticBypass } = session ?? {};
-    return label && { key: address, ...(agent ? { agent } : {}), host, label: `${label} on ${known.name}`, ...(this.reaches(host) ? { busy, waiting, doing, still, ...(mode ? { mode } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(syntheticBypass ? { syntheticBypass } : {}) } : { out: true }) };
+    const { busy, waiting, doing, still, mode, modes, model, effort, syntheticBypass } = session ?? {};
+    return label && { key: address, ...(agent ? { agent } : {}), host, label: `${label} on ${known.name}`, ...(this.reaches(host) ? { busy, waiting, doing, still, ...(mode ? { mode } : {}), ...(Array.isArray(modes) ? { modes } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(syntheticBypass ? { syntheticBypass } : {}) } : { out: true }) };
   }
 
   /** Our own sessions as others know them. */
@@ -229,11 +256,12 @@ export class Neighbours {
   }
 
   ask(ask, folder) {
-    const [to, host] = split(ask.to);
+    const [to, host] = split(ask.to), body = words => ({ ask: ask.wire, root: ask.root.trace, parent: ask.ctx.origin?.id ?? ask.ctx.wire,
+      ...this.#ours(ask.as ?? ask.from), ...(ask.label ? { label: ask.label } : {}), to, folder, ...words, limit: ask.lent, ...(ask.root.later ? { later: ask.root.later } : {}), ...(ask.with ? { with: ask.with } : {}), ...(ask.mode ? { mode: ask.mode } : {}) });
+    if (this.#peers.post?.ask(ask, host, body({ text: ask.text }))) return;
     // Legacy hosts echo the ask field verbatim. Scope it to this run even on those links.
     const payload = this.supports(host, 'bodies') ? this.bodies.publish(this.nodeOf(host), ask.text, ask.wire) : { text: ask.text };
-    this.tell(host, { ask: ask.wire, root: ask.root.trace, parent: ask.ctx.origin?.id ?? ask.ctx.wire,
-      ...this.#ours(ask.as ?? ask.from), to, folder, ...payload, limit: ask.lent });
+    this.tell(host, body(payload));
   }
 
   requestId(id) {
@@ -244,7 +272,9 @@ export class Neighbours {
     const host = split(to)[1], entry = this.#hosts.get(host)?.at;
     const receipt = confirm && entry?.reached && this.supports(host, 'receipts');
     this.bodies.release(wire);
-    this.tell(host, { withdraw: wire, ...(receipt && { confirm: true }) });
+    this.#arriving.get(wire)?.abort();
+    const body = { withdraw: wire, ...(receipt && { confirm: true }) };
+    if (!this.#peers.post?.withdraw(wire, body)) this.tell(host, body);
     if (!receipt) return 'unknown';
     return new Promise(resolve => {
       const done = status => {
@@ -258,7 +288,7 @@ export class Neighbours {
   }
 
   accepted(origin) {
-    if (origin.accepted || !this.supports(origin.host, 'receipts')) return;
+    if (origin.post || origin.accepted || !this.supports(origin.host, 'receipts')) return;
     origin.accepted = true;
     this.#respond(origin, { accepted: origin.id });
   }
@@ -313,17 +343,112 @@ export class Neighbours {
     } catch { waiting.fail('model-list-failed'); }
   }
 
-  note({ to, as, from, text }, folder) {
-    const [there, host] = split(to);
-    this.tell(host, { note: text, ...this.#ours(as ?? from), to: there, folder });
+  // ── files on their way, and conversations to read back ─────────────────────
+
+  /** Resolves to true once the host at `node` has checked and kept all of these; rejects when it will not. */
+  handed(node, files) {
+    const all = Promise.all(files.map(({ ref }) => new Promise((done, fail) => this.#handing.set(ref, { node, done, fail })))).then(() => true);
+    all.catch(() => {}); // not everybody waits for it
+    return all;
+  }
+
+  /** Nobody needs these any more. */
+  drop(files) {
+    for (const { ref } of files) this.#unhand(ref, 'it was taken back');
+  }
+
+  #unhand(ref, why) {
+    this.#peers.files.release(ref);
+    this.#handing.get(ref)?.fail(new PeerError(why));
+    this.#handing.delete(ref);
+  }
+
+  /** The files that came with a message, checked and kept. The other host learns of each, or why it is not. */
+  async #take({ host, node }, files, signal) {
+    const tell = body => { if (this.nodeOf(host) === node) this.tell(host, body); };
+    try {
+      const kept = await this.#peers.files.take(node, files, signal);
+      for (const { ref, sha256 } of kept) tell({ stored: ref, sha256 });
+      return kept;
+    } catch (error) {
+      for (const file of files) tell({ unstored: file?.ref, text: error.message });
+      throw error;
+    }
+  }
+
+  /** What was said in a conversation another host shared with this one. */
+  async readShared({ id: share, host }, { count, before }, signal) {
+    const address = `share/${share}@${host}`, entry = this.#hosts.get(host)?.at;
+    if (!this.reaches(host)) throw new PeerError(`${address} is on ${this.nameOf(host)}, which is out of reach now; read it when that device is back`);
+    if (!this.supports(host, 'with')) throw new PeerError(`${this.nameOf(host)} has to be updated before its conversations can be read`);
+    const id = `r${++this.#asked}`;
+    let timer, abort;
+    try {
+      const { text, content, failed } = await new Promise((done, reject) => {
+        const fail = () => reject(new PeerError(`${this.nameOf(host)} went out of reach before it sent ${address}`));
+        timer = setTimeout(() => reject(new PeerError(`${this.nameOf(host)} did not send ${address} in time; try again`)), READ_MS);
+        abort = () => reject(signal.reason);
+        signal?.addEventListener('abort', abort, { once: true });
+        entry.reads.set(id, { done, fail });
+        this.tell(host, { read: id, share, count, before });
+      });
+      if (failed) throw shareError(failed, address);
+      return content ? await this.bodies.read(entry.node, content, signal) : String(text);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', abort);
+      entry.reads.delete(id);
+    }
+  }
+
+  /** `host` is the one behind this link, whatever the message says. All devices linked here are the same person's. */
+  async #tellShared({ host, node }, { read, share, count, before }) {
+    let reply;
+    try {
+      const text = await this.#peers.shared(share, { host }, { count, before }), own = `read/${++this.#asked}`;
+      if (this.nodeOf(host) !== node) return;
+      reply = this.bodies.publish(node, text, own);
+      if (reply.content) setTimeout(() => this.bodies.release(own), 2 * READ_MS).unref?.();
+    } catch (error) {
+      reply = { failed: error.code ?? 'gone' };
+    }
+    if (this.nodeOf(host) === node) this.tell(host, { readOf: read, ...reply });
+  }
+
+  /** An answer counts once the files that came with it are here, or will not be. */
+  async #answered(entry, id, body) {
+    const { host } = entry, wire = body.answer, stop = new AbortController(), { files: sent } = body.with ?? {};
+    if (!sent || !this.#peers.awaits(id, host)) {
+      if (Array.isArray(sent)) for (const file of sent) this.tell(host, { unstored: file?.ref, text: 'the answer is not needed any more' });
+      return this.#peers.answered(id, host, body);
+    }
+    this.#arriving.set(wire, stop);
+    let files, lost;
+    try { files = await this.#take(entry, arrivedWith({ files: sent }, host).files ?? [], stop.signal); } catch (error) { lost = error.message; } finally { this.#arriving.delete(wire); }
+    if (this.nodeOf(host) === entry.node) this.#peers.answered(id, host, { ...body, files, lost });
+  }
+
+  note(item, folder) {
+    const { to, as, from, text, mode, wake, lent, root, with: along } = item, [there, host] = split(to);
+    const body = { note: text, ...this.#ours(as ?? from), to: there, folder, ...(along ? { with: along } : {}), ...(mode ? { mode } : {}),
+      ...(wake ? { wake: true, limit: lent, root: root.trace, ...(root.later ? { later: root.later } : {}) } : {}) };
+    if (!this.#peers.post?.note(item, host, body)) this.tell(host, body);
+  }
+
+  /** To every host that knows events; how many. */
+  announce(body) {
+    const hosts = [...this.#hosts.keys()].filter(host => this.supports(host, 'later'));
+    for (const host of hosts) this.tell(host, body);
+    return hosts.length;
   }
 
   /** The end of an ask that came from there. */
-  answer({ origin, state, answer, root }) {
-    if (origin.node && origin.node !== this.nodeOf(origin.host)) return;
+  answer({ origin, state, answer, root, given }) {
+    if (origin.post) return this.#peers.post.answer(origin, { answer: origin.id, state, text: answer, spent: root.spent, ...(given ? { with: { files: given } } : {}) });
+    if (origin.node && origin.node !== this.nodeOf(origin.host)) return void (given && this.drop(given));
     const payload = state === 'answered' && this.supports(origin.host, 'bodies')
       ? this.bodies.publish(this.nodeOf(origin.host), answer) : { text: answer };
-    this.#respond(origin, { answer: origin.id, state, ...payload, spent: root.spent });
+    this.#respond(origin, { answer: origin.id, state, ...payload, spent: root.spent, ...(given ? { with: { files: given } } : {}) });
   }
 
   tell(host, body) {
@@ -335,7 +460,7 @@ export class Neighbours {
 
   #heard(from, body) {
     const entry = this.#seen.get(from), host = entry?.host;
-    if (!host || this.nodeOf(host) !== from) return;
+    if (!host || this.nodeOf(host) !== from || this.#line?.heard(entry, body)) return;
     if (body.ask || body.note) {
       // Queue only preparation and admission. Waiting for the model here would deadlock counter-asks.
       // A bare agent name opens a fresh session for every request.
@@ -355,11 +480,19 @@ export class Neighbours {
     else if (body.room) this.#rooms.told(host, body.room);
     else if (body.menu) void this.#tellMenu(entry, body);
     else if (body.menuOf) void this.#menuTold(entry, body);
+    else if (body.event) this.#peers.later?.heard(host, body);
+    else if (body.read) void this.#tellShared(entry, body);
+    else if (body.readOf) entry.reads.get(body.readOf)?.done(body);
+    else if (body.stored) {
+      if (!this.#peers.files?.stored(from, body)) return;
+      this.#handing.get(body.stored)?.done();
+      this.#handing.delete(body.stored);
+    } else if (body.unstored) { if (this.#handing.get(body.unstored)?.node === from) this.#unhand(body.unstored, plain(body.text)); }
     else {
       const wire = body.opened ?? body.accepted ?? body.answer;
       if (typeof wire !== 'string' || !wire.startsWith(`${this.#node.id}.`)) return;
       const id = wire.slice(this.#node.id.length + 1);
-      if (body.answer) this.#peers.answered(id, host, body);
+      if (body.answer) void this.#answered(entry, id, body);
       else this.#peers.opened(id, host, body.opened ? `${body.to}@${host}` : undefined);
     }
   }
@@ -372,6 +505,13 @@ export class Neighbours {
     try {
       if (previous) await previous;
       if (!current()) return;
+      const along = body.with && arrivedWith(body.with, host);
+      if (along?.files) {
+        origin.transfer = new AbortController();
+        along.files = await this.#take(entry, along.files, origin.transfer.signal);
+        origin.transfer = undefined;
+        if (!current()) return;
+      }
       if (body.ask) {
         let text = body.text;
         if (body.content) {
@@ -380,9 +520,9 @@ export class Neighbours {
           origin.transfer = undefined;
           if (!current()) return;
         }
-        const to = await this.#peers.asked({ ...body, text, origin, current });
+        const to = await this.#peers.asked({ ...body, text, origin, current, with: along });
         if (to && current()) this.#respond(origin, { opened: body.ask, to });
-      } else await this.#peers.noted({ ...body, current });
+      } else await this.#peers.noted({ ...body, current, with: along });
     } catch (error) {
       if (!current()) return;
       this.#logger?.warn?.(`neighbours: ${error.message}`);

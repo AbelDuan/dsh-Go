@@ -28,6 +28,10 @@ class PeerMessage {
     required this.text,
     this.ask,
     this.length,
+    this.own,
+    this.allow,
+    this.share,
+    this.files = const [],
   });
 
   final PeerMessageKind kind;
@@ -47,6 +51,15 @@ class PeerMessage {
 
   /// How long the whole of it is, when [text] is only its beginning.
   final int? length;
+
+  /// The person's own words this is about, as they said them.
+  final String? own;
+  final PeerAllow? allow;
+
+  /// Where the conversation it comes from can be read (`share/x1@k3f9a`); empty on the side
+  /// that shared it, which has no use for the address.
+  final String? share;
+  final List<PeerFileItem> files;
 
   /// The messages in an input the Host delivered for other agents; empty when
   /// [requestId] is somebody's own words.
@@ -73,6 +86,10 @@ class PeerMessage {
           ask: entry.ask,
           text: entry.emptyReply ? _emptyReplyLiteral : entry.text,
           length: entry.fullLength,
+          own: entry.own,
+          allow: entry.allow,
+          share: entry.share,
+          files: entry.files,
         ),
     ];
   }
@@ -140,14 +157,24 @@ enum PeerEntryKind {
 }
 
 class PeerFileItem {
-  const PeerFileItem({required this.name, this.mediaType = '', this.size});
+  const PeerFileItem({required this.name, this.mediaType = '', this.size, this.ref, this.sha256, this.path});
 
   final String name;
   final String mediaType;
   final int? size;
 
+  /// What the Host keeps a handed-over file under (`hand-read`).
+  final String? ref;
+  final String? sha256;
+
+  /// Where it is on the Host of this conversation.
+  final String? path;
+
   bool get isImage => mediaType.startsWith('image/');
 }
+
+/// How far an ask may go. It is told to the agent; it grants nothing.
+enum PeerAllow { look, change, publish }
 
 enum PeerTaskState { done, yours, doing, need, open }
 
@@ -222,6 +249,9 @@ class PeerEntry {
     this.files = const [],
     this.refusedPrevious = false,
     this.emptyReply = false,
+    this.own,
+    this.allow,
+    this.share,
   });
 
   factory PeerEntry.fromPeerMessage(PeerMessage message) {
@@ -241,6 +271,10 @@ class PeerEntry {
       fullLength: cleaned.fullLength,
       roomId: peerRoomIdOf(message.address),
       emptyReply: isEmptyReply,
+      own: message.own,
+      allow: message.allow,
+      share: message.share,
+      files: message.files,
     );
   }
 
@@ -257,6 +291,11 @@ class PeerEntry {
   final List<PeerFileItem> files;
   final bool refusedPrevious;
   final bool emptyReply;
+
+  /// See [PeerMessage.own], [PeerMessage.allow] and [PeerMessage.share].
+  final String? own;
+  final PeerAllow? allow;
+  final String? share;
 
   String get headline => headlineOf(text.isNotEmpty ? text : (taskTitle ?? ''));
 }
@@ -286,16 +325,49 @@ final _trailingNewsRe = RegExp(
 
 final _stillOpenRe = RegExp(r'(?:^|\n\n)Still open: a\d+ \([^\n]+\)(?:, a\d+ \([^\n]+\))*\.\s*$');
 
+// What the Host writes before a message, as whole sentences: an agent may say something like it.
+// Into a running turn each message goes alone, so all that follows this is that one.
+final _midTurnRe = RegExp(
+  r'^(?:This came while you work\.|You were interrupted for this, as the person wants it\.'
+  r'|This came while you worked, and your turn ended without an answer to it\.) '
+  r'(?:(?<ask>Answer it with the send below, as what you say last does not reach who asked\. Then )'
+  r'|(?<room>If it wants an answer, send that to the room now: what you say last does not go there\. Then )'
+  r'|It needs no answer: )'
+  r'go on with what you were doing(?:, which is still yours to finish)?, unless this changes it\.'
+  r'(?: What it allows is for this alone, and does not widen how far the rest of your work may go\.)?\n\n',
+);
+const _wokenLead = 'You are woken for this. It needs no answer, and what you say last goes back to no agent.\n\n';
+const _againLead = 'This came while you worked, and your turn ended without an answer to it.\n\n';
+
+/// [text], which another message follows, without what the Host says about that one.
+String _withoutAgainLead(String text) {
+  final trimmed = text.trimRight(), lead = _againLead.trimRight();
+  if (trimmed == lead) return '';
+  return trimmed.endsWith('\n\n$lead') ? trimmed.substring(0, trimmed.length - lead.length).trimRight() : text;
+}
+
+// Goes before every view since Hosts tell it with each wake.
+const _workNote =
+    r'Use work to see the board, take a task before changing files, and ask when blocked\. '
+    r'Finish with done, report actual checks and remaining work, and list files in made\. '
+    r'Use @seat or send directly to wake another member\.\n';
+
 // Matches `#view(room, seat)` header line; its body spans the immediately
 // following `Tasks:`/`No tasks yet.` and optional `New:` sections. Uses non-greedy
 // match before `. You are` / `. Also here:` so dots in cwd or hostnames survive.
+// A member that has seen the board gets what changed in it, without the roster.
 final _viewHeaderRe = RegExp(
-  r'(?:^|\n\n)room/(?<roomId>[^/\s]+) "(?<title>[^"\n]*)"(?:, in [^\n]+)?\. '
+  r'(?:^|\n\n)(?<note>'
+  '$_workNote'
+  r')?(?:room/(?<changedId>[^/\s]+) changes \(work without a change shows all tasks\):'
+  r'\n(?=- |Archived: |No task changes\.)'
+  r'|room/(?<roomId>[^/\s]+) "(?<title>[^"\n]*)"(?:, in [^\n]+)?\. '
   r'You are (?<me>[^\n]+?)\. Also here: (?<others>[^\n]+?)\.'
   r'(?: The names in quotes are what the person calls each of you\.)?'
   r'(?: Who is on another device has its own files: put what they need of yours into your words\.)?'
-  r'\n(?=(?:Tasks:|No tasks yet\.))',
+  r'\n(?=(?:Tasks:|No tasks yet\.)))',
 );
+final _boardSumRe = RegExp(r'^(?:- done: \d+ tasks \(.*\)\. Read room/[^/\s]+/<task> for a result\.|Archived: .+\.)$');
 
 final _seatNameRe = RegExp(r'([A-Za-z0-9_-]+)\s+"([^"\n]+)"');
 final _taskLineRe = RegExp(r'^- (?<id>t[A-Za-z0-9]+) "(?<title>[^\n]*?)": (?<status>.*)$');
@@ -328,7 +400,23 @@ final _peerAskTrailerRe = RegExp(
   r')\s*$',
 );
 
-final _peerCutRe = RegExp(r'\n\n… \(cut; read\(from: "a\d+"\) gives all (\d+) characters\)\s*$');
+// `gets`: the rest is still on the host that answered.
+final _peerCutRe = RegExp(
+  r'\n\n… \(cut; read\(from: "a\d+"\) (?:gives|gets) all (\d+) characters(?: from the other host while available)?\)\s*$',
+);
+
+// What came with the words (`With it:`), a line each and in this order.
+const _withHead = 'With it:\n';
+const _withOwn = "- The person's own words: ";
+const _withFile = '- File: ';
+const _withAllowed = {
+  '- Allowed: look (read only; change nothing)': PeerAllow.look,
+  '- Allowed: change (may change files; do not commit, merge or publish)': PeerAllow.change,
+  '- Allowed: publish (may also commit, merge or publish)': PeerAllow.publish,
+};
+final _withShareRe = RegExp(r'^- Conversation: read\(from: "(share/[^"\s]+)"\) shows what is said there$');
+final _withFileRe = RegExp(r'^- File: (.+) \(([^,()]+), (\d+) bytes, sha256 ([0-9a-f]{64})\): (".*")$');
+final _handoffRefRe = RegExp(r'[/\\]handoff[/\\]([^/\\]+)[/\\][^/\\]+$');
 
 final _knownAddressRe = RegExp(r'^(?:dsh|claude|codex|acp:[^/\s@]+|room/[^/\s]+/[^/\s@]+)(?:/[^\s@]+)?(?:@\S+)?$');
 
@@ -411,6 +499,8 @@ final _roomWakeTriggerRe = RegExp(
 }
 
 bool _isPeerStartMatch(RegExpMatch match) {
+  // The person may have quoted such a line; what they said is one line of what came with it.
+  if (match[0]!.startsWith(_withOwn) || match[0]!.startsWith(_withFile)) return false;
   final rawWho = (match.namedGroup('asker') ?? match.namedGroup('noter') ?? match.namedGroup('answerer'))!;
   final (:label, :address) = _splitWho(rawWho);
   // Require an address shape so prose lines like `A note from Alice:` never
@@ -427,8 +517,25 @@ String _stripTrailingMeta(String raw) {
   return text.replaceFirst(_stillOpenRe, '').trimRight();
 }
 
+/// Where the Host shows a room. With its note before it, or as changes, it does so once: after the
+/// words of that room, and with nothing but another agent's message behind it. Any other was quoted.
+List<RegExpMatch> _viewsIn(String text) {
+  bool late(RegExpMatch view) => view.namedGroup('note') != null || view.namedGroup('changedId') != null;
+  final all = _viewHeaderRe.allMatches(text).toList(growable: false);
+  final last = all.where(late).lastOrNull;
+  if (last == null) return all;
+  final rest = text.substring(_parseViewAt(text, last).end).trimLeft();
+  final next = rest.startsWith(_againLead) ? rest.substring(_againLead.length) : rest;
+  final start = _peerStartRe.matchAsPrefix(next) as RegExpMatch?;
+  if (rest.isEmpty || (start != null && _isPeerStartMatch(start))) return [last];
+  return [
+    for (final view in all)
+      if (!late(view)) view,
+  ];
+}
+
 String _stripViews(String raw) {
-  final matches = _viewHeaderRe.allMatches(raw).toList(growable: false);
+  final matches = _viewsIn(raw);
   if (matches.isEmpty) return raw;
   final out = StringBuffer();
   var cursor = 0;
@@ -441,10 +548,54 @@ String _stripViews(String raw) {
   return out.toString().trimRight();
 }
 
-({String text, int? fullLength, bool strippedAskTrailer}) _cleanPeerBody(
+typedef _With = ({String? own, PeerAllow? allow, String? share, List<PeerFileItem> files});
+
+/// [text] without the block the Host ended it with, and what that says; null for what has none,
+/// or one with a line that is not the Host's.
+({String text, _With carried})? _splitWith(String text) {
+  final mark = text.lastIndexOf('\n\n$_withHead');
+  final start = mark >= 0 ? mark + 2 : 0;
+  if (!text.startsWith(_withHead, start)) return null;
+  final lines = text.substring(start + _withHead.length).split('\n');
+  var at = 0;
+  String? own, share;
+  if (lines[at].startsWith(_withOwn)) {
+    final words = tryDecodeJson(lines[at].substring(_withOwn.length));
+    if (words is! String) return null;
+    own = words;
+    at++;
+  }
+  final allow = at < lines.length ? _withAllowed[lines[at]] : null;
+  if (allow != null) at++;
+  if (at < lines.length) {
+    share = _withShareRe.firstMatch(lines[at])?[1];
+    if (share != null) at++;
+  }
+  final files = <PeerFileItem>[];
+  for (final line in lines.skip(at)) {
+    final file = _withFileRe.firstMatch(line), path = file == null ? null : tryDecodeJson(file[5]!);
+    if (path is! String) return null;
+    files.add(
+      PeerFileItem(
+        name: file![1]!,
+        mediaType: file[2]!,
+        size: int.parse(file[3]!),
+        sha256: file[4],
+        path: path,
+        ref: _handoffRefRe.firstMatch(path)?[1],
+      ),
+    );
+  }
+  return (text: text.substring(0, start).trimRight(), carried: (own: own, allow: allow, share: share, files: files));
+}
+
+/// [delivered]: as the Host handed it over, so what came with the words is at their end. In an
+/// agent's own words the same lines are only words.
+({String text, int? fullLength, bool strippedAskTrailer, _With? carried}) _cleanPeerBody(
   String raw, {
   required PeerMessageKind kind,
   int? existingLength,
+  bool delivered = false,
 }) {
   var text = _stripTrailingMeta(raw.replaceAll('\r\n', '\n').trimRight());
   final lines = text.split('\n');
@@ -469,13 +620,17 @@ String _stripViews(String raw) {
       text = next.trimRight();
     }
   }
+  _With? carried;
+  if (delivered) {
+    if (_splitWith(text) case final split?) (:text, :carried) = split;
+  }
   var fullLength = existingLength;
   final cut = _peerCutRe.firstMatch(text);
   if (cut != null) {
     fullLength = int.parse(cut.group(1)!);
     text = text.substring(0, cut.start).trimRight();
   }
-  return (text: text, fullLength: fullLength, strippedAskTrailer: strippedAskTrailer);
+  return (text: text, fullLength: fullLength, strippedAskTrailer: strippedAskTrailer, carried: carried);
 }
 
 List<PeerRoomNewsItem> _parseNewsLines(Iterable<String> rawLines) {
@@ -526,10 +681,11 @@ List<PeerRoomNewsItem> _parseNewsLines(Iterable<String> rawLines) {
 }
 
 ({int end, PeerRoomSnapshot snapshot}) _parseViewAt(String text, RegExpMatch header) {
-  final roomId = header.namedGroup('roomId')!;
+  final changes = header.namedGroup('changedId') != null;
+  final roomId = (header.namedGroup('roomId') ?? header.namedGroup('changedId'))!;
   final title = header.namedGroup('title') ?? '';
   final seats = <String, String>{};
-  for (final m in _seatNameRe.allMatches('${header.namedGroup('me')} ${header.namedGroup('others')}')) {
+  for (final m in _seatNameRe.allMatches('${header.namedGroup('me') ?? ''} ${header.namedGroup('others') ?? ''}')) {
     seats[m.group(1)!] = m.group(2)!;
   }
 
@@ -548,10 +704,10 @@ List<PeerRoomNewsItem> _parseNewsLines(Iterable<String> rawLines) {
   }
 
   final first = nextLine();
-  if (first == 'No tasks yet.') {
+  if (first == (changes ? 'No task changes.' : 'No tasks yet.')) {
     advance(first!);
-  } else if (first == 'Tasks:') {
-    advance(first!);
+  } else if (changes || first == 'Tasks:') {
+    if (!changes) advance(first!);
     String? curId, curTitle, curStatus;
     final curDetails = <String>[];
     void flushTask() {
@@ -576,6 +732,8 @@ List<PeerRoomNewsItem> _parseNewsLines(Iterable<String> rawLines) {
         advance(line);
       } else if (curId != null && line.startsWith('  ')) {
         curDetails.add(line.substring(2));
+        advance(line);
+      } else if (_boardSumRe.hasMatch(line)) {
         advance(line);
       } else {
         break;
@@ -837,8 +995,14 @@ PeerEntry? _parseRoomWake(String raw, PeerRoomSnapshot? snapshot) {
   return null;
 }
 
-({List<PeerEntry> entries, bool verified}) _parsePeerSegment(String segment, {required bool trusted}) {
-  final starts = _peerStartRe.allMatches(segment).where(_isPeerStartMatch).toList(growable: false);
+/// [alone]: [segment] is one message, and whatever looks like the start of another is in its words.
+({List<PeerEntry> entries, bool verified}) _parsePeerSegment(
+  String segment, {
+  required bool trusted,
+  bool alone = false,
+}) {
+  final found = alone ? [?_peerStartRe.matchAsPrefix(segment) as RegExpMatch?] : _peerStartRe.allMatches(segment);
+  final starts = found.where(_isPeerStartMatch).toList(growable: false);
   if (starts.isEmpty) return (entries: const [], verified: false);
 
   final entries = <PeerEntry>[];
@@ -857,14 +1021,19 @@ PeerEntry? _parseRoomWake(String raw, PeerRoomSnapshot? snapshot) {
         : silent != null
         ? PeerMessageKind.noAnswer
         : PeerMessageKind.note;
-    final rawBody = segment.substring(start.end, end);
-    final cleaned = _cleanPeerBody(rawBody, kind: peerKind);
+    final last = index + 1 == starts.length;
+    final rawBody = last ? segment.substring(start.end) : _withoutAgainLead(segment.substring(start.end, end));
+    final cleaned = _cleanPeerBody(rawBody, kind: peerKind, delivered: true), carried = cleaned.carried;
     final addrValid = _knownAddressRe.hasMatch(address);
     if (!trusted) {
       // Without a `peer-` requestId (e.g. disk-resumed session), require full
       // host structure so human messages can never be misclassified.
       if (isAsk && !(cleaned.strippedAskTrailer && addrValid)) return (entries: const [], verified: false);
       if ((isAnswer || silent != null) && !addrValid) return (entries: const [], verified: false);
+      // The Host says no more than that.
+      if (start.namedGroup('missed') != null && cleaned.text.trim().isNotEmpty) {
+        return (entries: const [], verified: false);
+      }
       if (peerKind == PeerMessageKind.note && !addrValid) return (entries: const [], verified: false);
     }
     if (peerKind != PeerMessageKind.note) hasNonNoteVerified = true;
@@ -884,6 +1053,10 @@ PeerEntry? _parseRoomWake(String raw, PeerRoomSnapshot? snapshot) {
         fullLength: cleaned.fullLength,
         roomId: peerRoomIdOf(address),
         emptyReply: isEmptyReply,
+        own: carried?.own,
+        allow: carried?.allow,
+        share: carried?.share,
+        files: carried?.files ?? const [],
       ),
     );
   }
@@ -909,15 +1082,57 @@ List<PeerRoomSnapshot> _mergeSnapshots(List<PeerRoomSnapshot> raw) {
   return byRoom.values.toList(growable: false);
 }
 
+/// What the Host put into a running turn: one message after its lead, which says of what kind.
+PeerDelivery? _parseMidTurn(String text, {required bool trusted}) {
+  final lead = _midTurnRe.firstMatch(text);
+  if (lead == null) return null;
+  var body = text.substring(lead.end);
+  if (lead.namedGroup('room') == null) {
+    final entries = _parsePeerSegment(body, trusted: trusted, alone: true).entries;
+    final kind = lead.namedGroup('ask') == null ? PeerEntryKind.note : PeerEntryKind.ask;
+    return entries.length == 1 && entries.single.kind == kind ? PeerDelivery(entries: entries) : null;
+  }
+  PeerRoomSnapshot? snapshot;
+  if (_viewsIn(body).lastOrNull case final header?) {
+    final view = _parseViewAt(body, header);
+    // It ends with the view; one with words after it was quoted.
+    if (body.substring(view.end).trim().isEmpty) {
+      snapshot = view.snapshot;
+      body = body.substring(0, header.start);
+    }
+  }
+  if (!trusted && snapshot == null) return null;
+  final reset = _sessionLostPrefix.hasMatch(body);
+  final wake = _parseRoomWake(body.replaceFirst(_sessionLostPrefix, ''), snapshot);
+  return wake == null ? null : PeerDelivery(entries: [wake], snapshots: [?snapshot], sessionReset: reset);
+}
+
+/// Whether [text] begins as the Host begins what it delivers. Without its id on it, anything else
+/// has words of the person's in it, who may have pasted the rest.
+bool _startsAsDelivered(String text) {
+  final body = (text.startsWith(_againLead) ? text.substring(_againLead.length) : text).replaceFirst(
+    _sessionLostPrefix,
+    '',
+  );
+  final peer = _peerStartRe.matchAsPrefix(body) as RegExpMatch?;
+  return (peer != null && _isPeerStartMatch(peer)) || _roomWakeTriggerRe.matchAsPrefix(body) != null;
+}
+
 /// Parses an incoming host-delivered peer or Hive-room message into structured
 /// entries and optional collapsible room context. Returns null for ordinary
 /// messages sent by the person in this conversation.
 PeerDelivery? parsePeerDelivery(String? requestId, String input) {
+  // An agent wrote all of this through ask_dsh (the bridge's dsh-ask.js): what looks like the
+  // Host's own lines in it, such as the person's words, is not.
+  if (requestId != null && requestId.startsWith('agent-ask-')) return null;
   final normalized = input.replaceAll('\r\n', '\n').trimRight();
   if (normalized.trim().isEmpty) return null;
   final trusted = requestId != null && requestId.startsWith('peer-');
+  if (_parseMidTurn(normalized, trusted: trusted) case final delivery?) return delivery;
+  final woken = normalized.startsWith(_wokenLead);
 
-  var core = normalized;
+  var core = woken ? normalized.substring(_wokenLead.length) : normalized;
+  if (!trusted && !_startsAsDelivered(core)) return null;
   final trailingNews = <PeerRoomSnapshot>[];
   while (true) {
     final match = _trailingNewsRe.firstMatch(core);
@@ -931,7 +1146,7 @@ PeerDelivery? parsePeerDelivery(String? requestId, String input) {
 
   final chunks = <({String text, PeerRoomSnapshot? snapshot})>[];
   var cursor = 0;
-  for (final match in _viewHeaderRe.allMatches(core)) {
+  for (final match in _viewsIn(core)) {
     if (match.start < cursor) continue;
     final (:end, :snapshot) = _parseViewAt(core, match);
     chunks.add((text: core.substring(cursor, match.start).trim(), snapshot: snapshot));
@@ -958,7 +1173,7 @@ PeerDelivery? parsePeerDelivery(String? requestId, String input) {
       final wakeMatch = _roomWakeTriggerRe.firstMatch(body);
       if (wakeMatch != null) {
         if (wakeMatch.start > 0) {
-          final prefix = body.substring(0, wakeMatch.start).trim();
+          final prefix = _withoutAgainLead(body.substring(0, wakeMatch.start)).trim();
           entries.addAll(_parsePeerSegment(prefix, trusted: true).entries);
         }
         var wakeText = body.substring(wakeMatch.start).trim();
@@ -972,6 +1187,7 @@ PeerDelivery? parsePeerDelivery(String? requestId, String input) {
           continue;
         }
       }
+      if (!trusted) return null;
       if (body.isNotEmpty) {
         entries.add(
           PeerEntry(
@@ -986,14 +1202,13 @@ PeerDelivery? parsePeerDelivery(String? requestId, String input) {
     }
 
     final parsed = _parsePeerSegment(body, trusted: trusted);
-    if (parsed.verified && parsed.entries.isNotEmpty) {
+    if ((parsed.verified || woken) && parsed.entries.isNotEmpty) {
       entries.addAll(parsed.entries);
       continue;
     }
-    if (trusted) {
-      final wake = _parseRoomWake(body, null);
-      entries.add(wake ?? PeerEntry(kind: PeerEntryKind.notice, address: '', text: body));
-    }
+    if (!trusted) return null;
+    final wake = _parseRoomWake(body.startsWith(_againLead) ? body.substring(_againLead.length) : body, null);
+    entries.add(wake ?? PeerEntry(kind: PeerEntryKind.notice, address: '', text: body));
   }
 
   snapshots.addAll(trailingNews);
@@ -1072,6 +1287,13 @@ List<PeerLine> peerTalkOf(Iterable<ToolChatItem> tools, {Iterable<PeerLine> befo
         address: to,
         ask: replyTo ?? sent?.group(1),
         text: text,
+        own: asString(args['quote']),
+        allow: PeerAllow.values.asNameMap()[args['allow']],
+        share: args['share'] == true ? '' : null,
+        files: [
+          for (final path in asListOrEmpty(args['files']).whereType<String>())
+            PeerFileItem(name: path.split(RegExp(r'[/\\]')).last, path: path),
+        ],
       ),
     ));
   }

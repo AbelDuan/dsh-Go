@@ -2,6 +2,7 @@
 // tools, registered in each session as it is created. A session that is a subagent's,
 // or the companion's, is left out.
 import { aboutOf, Asks } from './asks.js';
+import { admitted, interrupt, interrupted, MODES, steer, steerable, stopping, takeBack, watchInbox } from './dsh-steer.js';
 import { PEER_TOOLS } from './peer-tools.js';
 import { DEFAULT_MODE_OPTION, isBypassMode, SYNTHETIC_BYPASS_OPTION } from './session-modes.js';
 
@@ -14,6 +15,8 @@ const soon = promise => {
     timer = setTimeout(() => reject(new Error('the provider did not answer in time')), PROVIDER_MS);
   })]).finally(() => clearTimeout(timer));
 };
+// Ids of input that DSH keeps as the person's, though an agent wrote it: the hive's own, and ask_dsh's (dsh-ask.js).
+const AGENTS = /^(?:peer-|agent-ask-)/;
 const textOf = content => (Array.isArray(content) ? content : []).filter(part => part.type === 'text').map(part => part.text).join('');
 
 /** `getPeers` may open the hub; `wanted()` says whether there is anybody else to talk to. */
@@ -25,6 +28,7 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   const asked = new Map(); // session key -> what it waits for the person to decide (asks.js)
   const held = new Map(); // ask id -> { key, kind, settle }
   const calls = new Map(); // session key -> call id -> what that call is about, for what a permission is about
+  const running = new Map(); // session key -> call id -> the tool that runs, and since when
   const modes = new Map(); // session key -> permission mode
   const desiredModels = new Map(); // session key -> pending model override for cold/lazy sessions
   const desiredEfforts = new Map(); // session key -> pending effort override (string | null) for cold/lazy sessions
@@ -34,6 +38,13 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   const agents = () => ctx.get('agents'), controller = () => ctx.get('sessionController');
   const liveAgent = key => agents()?.get(key.slice(PREFIX.length));
   const belongs = agent => agent.session.header.origin !== 'subagent' && !skips(agent);
+
+  // Conversations that were peers in this run and are closed now: only these may be opened again by
+  // address. Any other on disk is the person's own, which no agent may open by naming it.
+  const left = new Set();
+  // Its preset may be what is not found: the conversation is still there then.
+  const missing = found => !found?.agent && !found?.session && (!found?.error
+    || (found.error.code === undefined ? /not[-_ ]?found/i.test(String(found.error.message ?? '')) : /^(?:session\/)?not[-_]found$/i.test(found.error.code)));
 
   const ensureAgent = async key => {
     const existing = liveAgent(key);
@@ -155,6 +166,14 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   // A DSH-only Host still has room members. An inbox or a visible session
   // alone is not a room binding; these temporary tools follow a single turn.
   const equipped = new WeakMap();
+  const typed = new WeakMap(); // session -> seqs of what the person wrote to it in this run; what is on disk does not tell
+  const spoken = session => event => {
+    if (event.type === 'user/message' && event.data.source?.kind === 'user') {
+      return [{ id: String(event.seq), who: 'asked', text: textOf(event.data.content), ...(session && typed.get(session)?.has(event.seq) ? { own: true } : {}) }];
+    }
+    const text = event.type === 'assistant/message' ? textOf(event.data.message?.content) : '';
+    return text ? [{ id: String(event.seq), who: 'said', text }] : [];
+  };
   const member = key => peers?.rooms?.hasLocalSeat?.(key);
   function equip(agent, roomOnly = false) {
     if (equipped.has(agent)) return equipped.get(agent).fiber;
@@ -218,13 +237,30 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   }));
   hold('user-questions/request', 'question', (asks, id, { questions }) => asks.question({ requestId: id, questions }));
 
+  watchInbox(ctx, (agent, id) => {
+    const key = keyOf(agent.session);
+    if (peers?.knows(key)) peers.dropped(key, id, 'it was stopped before it was read');
+  });
   ctx.on('session/event', (session, event) => {
     const key = keyOf(session);
+    if (event.type === 'user/message') {
+      // `principal` is somebody else the person lets in; without an id it came from a command or a program.
+      const { kind, rpcId, principal } = event.data.source ?? {};
+      if (kind === 'user' && typeof rpcId === 'string' && !AGENTS.test(rpcId) && principal === undefined) {
+        (typed.get(session) ?? typed.set(session, new Set()).get(session)).add(event.seq);
+      }
+    }
     if (event.type === 'tool/call') {
       const known = calls.get(key) ?? calls.set(key, new Map()).get(key);
       known.set(event.data.callId, aboutOf(event.data.arguments ?? ''));
       if (known.size > CALLS) known.delete(known.keys().next().value);
-    } else if (event.type === 'turn/end') asked.get(key)?.clear();
+      (running.get(key) ?? running.set(key, new Map()).get(key)).set(event.data.callId, { name: event.data.name ?? '', since: Date.now() });
+    } else if (event.type === 'tool/result') {
+      if (running.get(key)?.delete(event.data.message.toolCallId)) peers?.asking();
+    } else if (event.type === 'turn/end') {
+      asked.get(key)?.clear();
+      running.delete(key);
+    }
     else if (event.type === 'model/selection') peers?.asking();
     if (!peers?.knows(key)) return;
     peers.alive(key);
@@ -236,7 +272,8 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
       case 'todo/write': return peers.planned(key, event.data.todos);
       case 'turn/end': {
         const { kind, error } = event.data.reason ?? {};
-        return peers.ended(key, kind === 'completed' ? kind : kind === 'aborted' || kind === 'interrupted' ? 'stopped' : 'failed', error?.message ?? kind);
+        const broken = interrupted(agents()?.get(session.id)) ? 'interrupted' : 'stopped';
+        return peers.ended(key, kind === 'completed' ? kind : kind === 'aborted' || kind === 'interrupted' ? broken : 'failed', error?.message ?? kind);
       }
     }
   });
@@ -254,9 +291,11 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   });
   ctx.on('agent/disposed', ({ agent }) => {
     const key = keyOf(agent.session);
+    if (belongs(agent)) left.add(key);
     asked.get(key)?.clear();
     asked.delete(key);
     calls.delete(key);
+    running.delete(key);
     modes.delete(key);
     desiredModels.delete(key);
     desiredEfforts.delete(key);
@@ -266,7 +305,7 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
   const formatSelectedModel = selected => (selected?.model ? (selected.provider ? `${selected.provider}/${selected.model}` : selected.model) : undefined);
 
   const describe = agent => {
-    const key = keyOf(agent.session), asks = asked.get(key)?.list() ?? [];
+    const key = keyOf(agent.session), asks = asked.get(key)?.list() ?? [], doing = [...running.get(key)?.values() ?? []].at(-1);
     const selected = agent.model?.current?.();
     // A deferred selection has not necessarily reached the agent yet.
     const model = formatSelectedModel(selected);
@@ -274,6 +313,8 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
     return {
       key, agent: agentId, label, title: null, cwd: agent.session.header.cwd,
       busy: agent.status !== 'idle', mode: modeOf(key),
+      ...(steerable(agent) ? { modes: MODES } : {}),
+      ...(doing ? { doing } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
       ...(asks.length > 0 ? { waiting: true, asks } : {}),
@@ -293,9 +334,7 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
       let resolvedAgent;
       if (sessionId && !liveAgent(PREFIX + sessionId) && typeof controller()?.resolveAgent === 'function') {
         const found = await controller().resolveAgent(sessionId);
-        if (!found?.agent && !found?.session && (!found?.error || /not[-_ ]?found/i.test(String(found.error.code ?? found.error.message ?? '')))) {
-          throw new Error(`session "${sessionId}" not found`);
-        }
+        if (missing(found)) throw new Error(`session "${sessionId}" not found`);
         resolvedAgent = found?.agent;
       }
       // Only create({ workspaceId }) registers a session in the workspace's drawer.
@@ -325,6 +364,19 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
       }
       return key;
     },
+    // Undefined when it is gone for good; any other trouble is thrown, and the conversation kept.
+    resume: async key => {
+      if (!left.has(key) && !member(key) && !peers?.later?.holds(key) && !peers?.post?.holds(key)) return undefined;
+      if (!controller()) throw new Error('DSH is still starting');
+      const found = await controller().resolveAgent(key.slice(PREFIX.length));
+      if (missing(found)) {
+        left.delete(key);
+        await peers?.rooms?.forgetSession?.(key);
+        return undefined;
+      }
+      if (!found.agent) throw found.error;
+      return belongs(found.agent) ? key : undefined;
+    },
     setMode: (key, mode) => {
       modes.set(key, mode);
       if (isBypassMode(mode)) settleBypass(key);
@@ -343,23 +395,35 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
     },
     // Pictures go as image parts. A model that cannot take them refuses the prompt: it is sent again as words,
     // which name where the files are.
-    deliver: async (key, requestId, text, pictures = [], canSubmit = () => true) => {
+    deliver: async (key, requestId, text, pictures = [], canSubmit = () => true, mode) => {
       const agent = liveAgent(key);
       const fiber = agent && belongs(agent) && member(key) ? equip(agent, true) : undefined;
       if (fiber) await fiber.await?.();
       const send = async content => {
         // Recheck after loading tools and before a text retry of a refused picture.
-        if (!canSubmit() || (fiber && (liveAgent(key) !== agent || !member(key)))) {
+        let wanted = canSubmit();
+        // Only WebDSH has to ask its host; waiting for an answer that is there would let a stop in.
+        if (typeof wanted !== 'boolean') wanted = await wanted;
+        if (!wanted || (fiber && (liveAgent(key) !== agent || !member(key)))) {
           // No turn will start and report idle to clean up these temporary tools.
           if (fiber && agent.status === 'idle' && equipped.get(agent)?.fiber === fiber) await releaseRoomTools(agent);
           return { accepted: false, reason: 'room delivery cancelled' };
+        }
+        if (mode) {
+          // DSH's own prompt() waits before it submits: a stop in between would have it start a turn for this.
+          if (liveAgent(key) !== agent || agent.status === 'idle' || stopping(agent)) return { accepted: false, reason: 'its turn is over' };
+          steer(agent, requestId, content);
+          if (mode === 'interrupt') interrupt(ctx, agent, requestId);
+          return { accepted: true };
         }
         await controller().prompt({ requestId, sessionId: key.slice(PREFIX.length), mode: 'queue', content }, AbortSignal.timeout(60_000));
         return { accepted: true };
       };
       const words = { type: 'text', text };
       if (pictures.length === 0) return send([words]);
-      return send([words, ...pictures.map(({ name, mediaType, bytes }) => ({ type: 'image', mediaType, data: bytes.toString('base64'), name }))]).catch(() => send([words]));
+      const content = [words, ...pictures.map(({ name, mediaType, bytes }) => ({ type: 'image', mediaType, data: bytes.toString('base64'), name }))];
+      if (mode) return send(await admitted(ctx, agent, content).catch(() => [words]));
+      return send(content).catch(() => send([words]));
     },
     stop: key => controller().cancel({ sessionId: key.slice(PREFIX.length) }),
     // The person's answer to a request that is still held; one that is gone is nothing to complain about.
@@ -373,18 +437,43 @@ export function mountDshPeer(ctx, { getPeers, wanted, skips = () => false, peerD
     idle: key => (liveAgent(key)?.status ?? 'idle') === 'idle',
     describe: key => { const agent = liveAgent(key); return agent && describe(agent); },
     sessions: () => (agents()?.list() ?? []).filter(belongs).map(describe),
-    read: key => liveAgent(key)?.session.snapshotEvents().flatMap(event => {
-      if (event.type === 'user/message' && event.data.source?.kind === 'user') return [{ id: String(event.seq), who: 'asked', text: textOf(event.data.content) }];
-      const text = event.type === 'assistant/message' ? textOf(event.data.message?.content) : '';
-      return text ? [{ id: String(event.seq), who: 'said', text }] : [];
-    }),
+    read: key => {
+      const session = liveAgent(key)?.session;
+      return session?.snapshotEvents().flatMap(spoken(session));
+    },
+    // For a share (peer-shares.js), which only a conversation with these tools can give: read without opening it, and
+    // nothing from before `since`. DSH itself refuses a subagent's under this address.
+    recall: async (key, since) => {
+      if (!Number.isSafeInteger(since)) throw new Error('recall needs the position it was shared from');
+      const { records } = await controller().events({ address: { kind: 'session', sessionId: key.slice(PREFIX.length) }, maxMessages: Number.MAX_SAFE_INTEGER }, AbortSignal.timeout(20_000));
+      return records.map(({ event }) => event).filter(({ seq }) => seq >= since).flatMap(spoken());
+    },
   };
   // A Web user can opt an already open conversation into the hive.
   const join = async key => {
-    const agent = await ensureAgent(key);
+    let agent = liveAgent(key);
+    if (!agent && typeof controller()?.resolveAgent === 'function') {
+      const id = key.slice(PREFIX.length), found = await controller().resolveAgent(id);
+      if (missing(found)) throw new Error(`session "${id}" not found`);
+      if (found.error && found.error.code !== 'session/agent-busy') throw found.error;
+      agent = found.agent;
+    }
     if (!agent || agent.session.header.origin === 'subagent') throw new Error('DSH conversation is not available');
-    equip(agent);
+    const fiber = equip(agent);
+    try { await fiber?.await?.(); } catch (error) {
+      if (equipped.get(agent)?.fiber === fiber) equipped.delete(agent);
+      throw error;
+    }
     return agent;
   };
-  return { driver, join, use: value => { peers = value; } };
+  /** Out of the hive: what it has not read goes back to who sent it, and the tools are gone. */
+  const leave = async key => {
+    const agent = liveAgent(key), tools = equipped.get(agent);
+    if (!agent) return;
+    takeBack(agent);
+    await new Promise(setImmediate);
+    equipped.delete(agent);
+    await tools?.fiber?.dispose?.();
+  };
+  return { driver, join, leave, use: value => { peers = value; } };
 }
